@@ -28,7 +28,7 @@ class AuthController extends Controller
             'address' => ['nullable', 'string', 'max:300'],
             'password' => ['required', 'string', PasswordRule::min(8)],
             'device_name' => ['nullable', 'string', 'max:120'],
-            'platform' => ['nullable', 'string', 'in:android,android_tv,windows,linux,macos,ios'],
+            'platform' => ['nullable', 'string', 'in:android,android_tv,windows,linux,macos,ios,web'],
             'app_version' => ['nullable', 'string', 'max:32'],
             'activate_store' => ['sometimes', 'boolean'],
             'store_name' => ['nullable', 'string', 'min:2', 'max:120', 'required_if:activate_store,true'],
@@ -105,7 +105,7 @@ class AuthController extends Controller
             'email' => ['nullable', 'string', 'max:190', 'required_without:login'],
             'password' => ['required', 'string'],
             'device_name' => ['nullable', 'string', 'max:120'],
-            'platform' => ['nullable', 'string', 'in:android,android_tv,windows,linux,macos,ios'],
+            'platform' => ['nullable', 'string', 'in:android,android_tv,windows,linux,macos,ios,web'],
             'app_version' => ['nullable', 'string', 'max:32'],
         ]);
 

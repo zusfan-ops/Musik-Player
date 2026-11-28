@@ -1,0 +1,20 @@
+{
+  "name": "MediaCenter Mobile (PWA)",
+  "short_name": "MediaCenter",
+  "description": "MediaCenter Mobile PWA: Toko & Chat Pembeli, Film Klasik Public Domain, Live TV & Radio, dan Akun Cloud.",
+  "start_url": "/mobile",
+  "scope": "/mobile",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0B0F17",
+  "theme_color": "#E50914",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/images/pwa-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
