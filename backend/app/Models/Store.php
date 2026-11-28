@@ -27,6 +27,15 @@ class Store extends Model
         'robots.txt',
     ];
 
+    public const DEFAULT_MENU_MODIFIERS = [
+        'Hot',
+        'Ice',
+        'Less Sugar',
+        'Normal Sugar',
+        'Extra Shot',
+        'Oat Milk',
+    ];
+
     protected $fillable = [
         'user_id',
         'name',
@@ -49,6 +58,19 @@ class Store extends Model
         'rating_count',
         'is_active',
         'show_on_home',
+        'enable_order_tracking',
+        'enable_waiter_call',
+        'enable_wifi_info',
+        'wifi_ssid',
+        'wifi_password',
+        'enable_table_status',
+        'available_tables_count',
+        'has_power_outlets',
+        'has_smoking_area',
+        'table_status_note',
+        'enable_menu_modifiers',
+        'menu_modifiers_json',
+        'enable_jukebox_queue',
         'views_count',
     ];
 
@@ -67,8 +89,23 @@ class Store extends Model
             'rating_count' => 'integer',
             'is_active' => 'boolean',
             'show_on_home' => 'boolean',
+            'enable_order_tracking' => 'boolean',
+            'enable_waiter_call' => 'boolean',
+            'enable_wifi_info' => 'boolean',
+            'enable_table_status' => 'boolean',
+            'available_tables_count' => 'integer',
+            'has_power_outlets' => 'boolean',
+            'has_smoking_area' => 'boolean',
+            'enable_menu_modifiers' => 'boolean',
+            'menu_modifiers_json' => 'array',
+            'enable_jukebox_queue' => 'boolean',
             'views_count' => 'integer',
         ];
+    }
+
+    public function waiterCalls(): HasMany
+    {
+        return $this->hasMany(StoreWaiterCall::class);
     }
 
     public function owner(): BelongsTo
