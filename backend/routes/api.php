@@ -31,6 +31,14 @@ Route::prefix('v1')->group(function () {
     Route::get('/stores/discover', [StoreApiController::class, 'discover']);
     Route::get('/stores/{slug}', [StoreApiController::class, 'show']);
     Route::post('/stores/{slug}/track', [StoreApiController::class, 'trackView']);
+    Route::get('/stores/{slug}/orders/track', [StoreApiController::class, 'trackOrder'])
+        ->middleware('throttle:api');
+    Route::post('/stores/{slug}/waiter-calls', [StoreApiController::class, 'createWaiterCall'])
+        ->middleware('throttle:20,1');
+    Route::post('/stores/{slug}/jukebox', [StoreApiController::class, 'requestPublicJukebox'])
+        ->middleware('throttle:15,1');
+    Route::post('/stores/{slug}/jukebox/{jukeboxRequest}/vote', [StoreApiController::class, 'voteJukebox'])
+        ->middleware('throttle:30,1');
     Route::get('/ads', [StoreApiController::class, 'ads']);
     Route::post('/ads/{ad}/click', [StoreApiController::class, 'trackAdClick']);
 
@@ -96,6 +104,7 @@ Route::prefix('v1')->group(function () {
         Route::delete('/store/vouchers/{voucher}', [StoreApiController::class, 'deleteVoucher']);
         Route::post('/store/jukebox/now-playing', [StoreApiController::class, 'updateNowPlaying']);
         Route::patch('/store/jukebox/{jukeboxRequest}', [StoreApiController::class, 'updateJukeboxStatus']);
+        Route::patch('/store/waiter-calls/{waiterCall}', [StoreApiController::class, 'updateWaiterCallStatus']);
         Route::post('/store/finance/sync', [StoreApiController::class, 'syncFinance']);
         Route::post('/store/boost-ad', [StoreApiController::class, 'submitBoostAd']);
         Route::get('/stores/{slug}/chat', [StoreApiController::class, 'getBuyerChat']);

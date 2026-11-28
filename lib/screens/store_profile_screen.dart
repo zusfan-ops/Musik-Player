@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../services/backend_api_service.dart';
@@ -41,6 +43,7 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
   bool _isLoggedIn = false;
   String _selectedCategory = 'Semua';
   String _query = '';
+  String? _lastOrderCode;
   final Map<int, int> _cart = {};
 
   int get _cartCount => _cart.values.fold(0, (sum, q) => sum + q);
@@ -72,12 +75,12 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
   Future<void> _openCheckoutSheet() async {
     if (_cart.isEmpty) return;
     if (!_isLoggedIn) {
-      final loggedIn = await showCloudAuthDialog(context);
+      await showCloudAuthDialog(context);
       if (!mounted) return;
       final acc = await _api.getAccountState();
       if (!mounted) return;
       setState(() => _isLoggedIn = acc.isLoggedIn);
-      if (!loggedIn && !acc.isLoggedIn) return;
+      if (!acc.isLoggedIn) return;
     }
 
     final slug = _store['slug']?.toString() ?? '';
@@ -86,6 +89,13 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
     final tableCtrl = TextEditingController();
     final voucherCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
+    final selectedModifiers = <String>{};
+    final enableModifiers = _store['enable_menu_modifiers'] != false;
+    final modifierOptions = (_store['menu_modifiers'] as List<dynamic>? ??
+            const ['Hot', 'Ice', 'Less Sugar', 'Normal Sugar', 'Extra Shot'])
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
     var submitting = false;
 
     await showModalBottomSheet<void>(
@@ -110,7 +120,7 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Checkout Pesanan (${_cartCount} item)',
+                    'Checkout Pesanan ($_cartCount item)',
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w900,
@@ -146,6 +156,36 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
+                  if (enableModifiers && modifierOptions.isNotEmpty) ...[
+                    Text(
+                      'Kustomisasi Menu (Opsional):',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.subtext(ctx),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final mod in modifierOptions)
+                          FilterChip(
+                            label: Text(mod, style: const TextStyle(fontSize: 11.5)),
+                            selected: selectedModifiers.contains(mod),
+                            onSelected: (sel) => setModalState(() {
+                              if (sel) {
+                                selectedModifiers.add(mod);
+                              } else {
+                                selectedModifiers.remove(mod);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   TextField(
                     controller: notesCtrl,
                     decoration: const InputDecoration(
@@ -171,17 +211,23 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                                       'qty': e.value,
                                     })
                                 .toList();
+                            final combinedNotes = [
+                              if (selectedModifiers.isNotEmpty)
+                                selectedModifiers.join(', '),
+                              if (notesCtrl.text.trim().isNotEmpty)
+                                notesCtrl.text.trim(),
+                            ].join(' • ');
                             final res = await _api.placeBuyerStoreOrder(
                               slug,
                               items: items,
                               tableNumber: tableCtrl.text,
                               voucherCode: voucherCtrl.text,
-                              notes: notesCtrl.text,
+                              notes: combinedNotes,
                             );
                             if (!ctx.mounted) return;
                             setModalState(() => submitting = false);
                             if (res.error != null || res.order == null) {
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              ScaffoldMessenger.of(ctx).showSnackBar(
                                 SnackBar(
                                   content: Text(
                                     res.error ?? 'Gagal mengirim pesanan.',
@@ -192,8 +238,11 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                             }
                             Navigator.pop(ctx);
                             if (!mounted) return;
-                            setState(() => _cart.clear());
                             final ord = res.order!;
+                            setState(() {
+                              _cart.clear();
+                              _lastOrderCode = ord['order_code']?.toString();
+                            });
                             await showDialog<void>(
                               context: context,
                               builder: (dCtx) => AlertDialog(
@@ -314,6 +363,369 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
       }
       return true;
     }).toList();
+  }
+
+  Future<void> _openWifiDialog() async {
+    final ssid = _store['wifi_ssid']?.toString() ?? '';
+    final pass = _store['wifi_password']?.toString() ?? '';
+    final qrPayload = 'WIFI:T:WPA;S:$ssid;P:$pass;;';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Wi-Fi Pengunjung'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: QrImageView(
+                data: qrPayload,
+                size: 180,
+                backgroundColor: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text('Nama Wi-Fi (SSID): $ssid',
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+            if (pass.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text('Password: $pass'),
+            ],
+          ],
+        ),
+        actions: [
+          if (pass.isNotEmpty)
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: pass));
+                if (!ctx.mounted) return;
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Password Wi-Fi disalin.')),
+                );
+              },
+              child: const Text('Salin Password'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openWaiterCallDialog() async {
+    final slug = _store['slug']?.toString() ?? '';
+    if (slug.isEmpty) return;
+    final tableCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+    var callType = 'waiter';
+    var sending = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDState) => AlertDialog(
+          title: const Text('Panggil Pelayan / Minta Bill'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: tableCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nomor Meja (wajib)',
+                  hintText: 'Contoh: A2',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: callType,
+                decoration: const InputDecoration(
+                  labelText: 'Keperluan',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'waiter', child: Text('Panggil Pelayan')),
+                  DropdownMenuItem(value: 'bill', child: Text('Minta Bill / Bayar')),
+                  DropdownMenuItem(value: 'ice', child: Text('Minta Tambahan Es / Air')),
+                  DropdownMenuItem(value: 'cutlery', child: Text('Minta Sedotan / Alat Makan')),
+                ],
+                onChanged: (v) => setDState(() => callType = v ?? 'waiter'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: notesCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Catatan (Opsional)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: sending
+                  ? null
+                  : () async {
+                      if (tableCtrl.text.trim().isEmpty) return;
+                      setDState(() => sending = true);
+                      final err = await _api.callStoreWaiter(
+                        slug,
+                        tableNumber: tableCtrl.text,
+                        callType: callType,
+                        notes: notesCtrl.text,
+                      );
+                      if (!ctx.mounted) return;
+                      setDState(() => sending = false);
+                      Navigator.pop(ctx);
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            err ?? 'Panggilan meja dikirim ke kasir/pelayan!',
+                          ),
+                        ),
+                      );
+                    },
+              child: Text(sending ? 'Mengirim...' : 'Kirim Panggilan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    tableCtrl.dispose();
+    notesCtrl.dispose();
+  }
+
+  Future<void> _openOrderTrackerDialog() async {
+    final slug = _store['slug']?.toString() ?? '';
+    if (slug.isEmpty) return;
+    final codeCtrl = TextEditingController(text: _lastOrderCode ?? '');
+    Map<String, dynamic>? trackedOrder;
+    String? errMsg;
+    var loading = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDState) => AlertDialog(
+          title: const Text('Lacak Status Pesanan'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: codeCtrl,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(
+                        labelText: 'Kode Pesanan (ORD-...)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: loading
+                        ? null
+                        : () async {
+                            if (codeCtrl.text.trim().isEmpty) return;
+                            setDState(() {
+                              loading = true;
+                              errMsg = null;
+                            });
+                            final res = await _api.trackStoreOrder(
+                              slug,
+                              codeCtrl.text,
+                            );
+                            if (!ctx.mounted) return;
+                            setDState(() {
+                              loading = false;
+                              trackedOrder = res.order;
+                              errMsg = res.error;
+                            });
+                          },
+                    child: Text(loading ? '...' : 'Cek'),
+                  ),
+                ],
+              ),
+              if (errMsg != null) ...[
+                const SizedBox(height: 10),
+                Text(errMsg!, style: const TextStyle(color: Colors.redAccent)),
+              ],
+              if (trackedOrder != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Kode: ${trackedOrder!['order_code']}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+                Text('Status: ${(trackedOrder!['status'] ?? '').toString().toUpperCase()}'),
+                Text('Total: Rp ${trackedOrder!['total_amount']}'),
+                if (trackedOrder!['table_number'] != null)
+                  Text('Meja: ${trackedOrder!['table_number']}'),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Tutup'),
+            ),
+          ],
+        ),
+      ),
+    );
+    codeCtrl.dispose();
+  }
+
+  Future<void> _openJukeboxQueueSheet() async {
+    final slug = _store['slug']?.toString() ?? '';
+    if (slug.isEmpty) return;
+    final songCtrl = TextEditingController();
+    final artistCtrl = TextEditingController();
+    final tableCtrl = TextEditingController();
+    var queue = (_store['jukebox_queue'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.card(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setMState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            16,
+            18,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Antrean Lagu Jukebox & Voting',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 10),
+                if (queue.isEmpty)
+                  const Text('Belum ada lagu di antrean. Jadilah yang pertama request!')
+                else
+                  for (final q in queue)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '${q['song_title']} ${q['artist_name'] != null ? '- ${q['artist_name']}' : ''}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text('Oleh ${q['requester_name'] ?? 'Pengunjung'} • ${q['status']}'),
+                      trailing: OutlinedButton.icon(
+                        onPressed: () async {
+                          final id = (q['id'] as num?)?.toInt() ?? 0;
+                          if (id <= 0) return;
+                          final nextVotes = await _api.voteJukeboxRequest(slug, id);
+                          if (!ctx.mounted || nextVotes == null) return;
+                          setMState(() => q['votes_count'] = nextVotes);
+                        },
+                        icon: const Icon(Icons.thumb_up_alt_outlined, size: 15),
+                        label: Text('${q['votes_count'] ?? 1}'),
+                      ),
+                    ),
+                const Divider(height: 20),
+                TextField(
+                  controller: songCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Judul Lagu Request',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: artistCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Artis (Opsional)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: tableCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'No. Meja',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: () async {
+                    if (songCtrl.text.trim().length < 2) return;
+                    final err = await _api.requestPublicJukebox(
+                      slug,
+                      songTitle: songCtrl.text,
+                      artistName: artistCtrl.text,
+                      tableNumber: tableCtrl.text,
+                    );
+                    if (!ctx.mounted) return;
+                    if (err == null) {
+                      songCtrl.clear();
+                      artistCtrl.clear();
+                      await _loadFullStore();
+                      if (!ctx.mounted) return;
+                      setMState(() {
+                        queue = (_store['jukebox_queue'] as List<dynamic>? ?? const [])
+                            .whereType<Map<String, dynamic>>()
+                            .map((e) => Map<String, dynamic>.from(e))
+                            .toList();
+                      });
+                    } else {
+                      ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(err)));
+                    }
+                  },
+                  icon: const Icon(Icons.music_note_rounded),
+                  label: const Text('Kirim Request Lagu'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    songCtrl.dispose();
+    artistCtrl.dispose();
+    tableCtrl.dispose();
   }
 
   Future<void> _openStoreMapDialog() async {
@@ -651,6 +1063,44 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                       ],
                     ),
                   ],
+                  if (_store['enable_table_status'] != false) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (((_store['available_tables_count'] as num?)?.toInt() ?? 0) > 0)
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: const Icon(Icons.table_bar_rounded, size: 15, color: Color(0xFF22C55E)),
+                            label: Text(
+                              'Sisa ${_store['available_tables_count']} Meja Kosong',
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        if (_store['has_power_outlets'] == true)
+                          const Chip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: Icon(Icons.power_rounded, size: 15, color: Color(0xFF0EA5E9)),
+                            label: Text('Colokan Tersedia', style: TextStyle(fontSize: 11.5)),
+                          ),
+                        if (_store['has_smoking_area'] == true)
+                          const Chip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: Icon(Icons.smoking_rooms_rounded, size: 15, color: Colors.amber),
+                            label: Text('Area Smoking', style: TextStyle(fontSize: 11.5)),
+                          ),
+                        if ((_store['table_status_note']?.toString() ?? '').trim().isNotEmpty)
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                              _store['table_status_note'].toString(),
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   Wrap(
                     spacing: 8,
@@ -665,6 +1115,31 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                               : 'Login untuk Chat Toko',
                         ),
                       ),
+                      if (_store['enable_order_tracking'] != false)
+                        OutlinedButton.icon(
+                          onPressed: _openOrderTrackerDialog,
+                          icon: const Icon(Icons.local_shipping_outlined, size: 17),
+                          label: const Text('Lacak Pesanan'),
+                        ),
+                      if (_store['enable_waiter_call'] != false)
+                        OutlinedButton.icon(
+                          onPressed: _openWaiterCallDialog,
+                          icon: const Icon(Icons.notifications_active_outlined, size: 17),
+                          label: const Text('Panggil Pelayan'),
+                        ),
+                      if (_store['enable_wifi_info'] == true &&
+                          (_store['wifi_ssid']?.toString() ?? '').trim().isNotEmpty)
+                        OutlinedButton.icon(
+                          onPressed: _openWifiDialog,
+                          icon: const Icon(Icons.wifi_rounded, size: 17),
+                          label: const Text('Info Wi-Fi'),
+                        ),
+                      if (_store['enable_jukebox_queue'] != false)
+                        OutlinedButton.icon(
+                          onPressed: _openJukeboxQueueSheet,
+                          icon: const Icon(Icons.queue_music_rounded, size: 17),
+                          label: const Text('Jukebox & Voting'),
+                        ),
                       if (hasGps)
                         OutlinedButton.icon(
                           onPressed: _openStoreMapDialog,
@@ -823,13 +1298,84 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Stok: ${p['stock'] ?? 0}',
-                                  style: TextStyle(
-                                    color: subtextColor,
-                                    fontSize: 11,
-                                  ),
+                                Builder(
+                                  builder: (_) {
+                                    final rawAttrs = p['attributes'];
+                                    final attrs = rawAttrs is Map
+                                        ? Map<String, dynamic>.from(rawAttrs)
+                                        : const <String, dynamic>{};
+                                    final isRental = storeType == 'rental_kendaraan';
+                                    final isHomestay = storeType == 'homestay';
+                                    if (!isRental && !isHomestay) {
+                                      return Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Text(
+                                          'Stok: ${p['stock'] ?? 0}',
+                                          style: TextStyle(
+                                            color: subtextColor,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                    final specs = <String>[
+                                      if (isRental) ...[
+                                        if (attrs['vehicle_type'] != null)
+                                          attrs['vehicle_type'].toString(),
+                                        if (attrs['transmission'] != null)
+                                          attrs['transmission'].toString(),
+                                        if (attrs['fuel_type'] != null)
+                                          attrs['fuel_type'].toString(),
+                                        if (attrs['seats'] != null)
+                                          '${attrs['seats']} Kursi',
+                                        if (attrs['year'] != null &&
+                                            attrs['year'].toString().isNotEmpty)
+                                          'Thn ${attrs['year']}',
+                                        attrs['with_driver'] == true
+                                            ? 'Dengan Sopir'
+                                            : 'Lepas Kunci',
+                                      ] else ...[
+                                        if (attrs['property_type'] != null)
+                                          attrs['property_type'].toString(),
+                                        if (attrs['bedrooms'] != null)
+                                          '${attrs['bedrooms']} KT',
+                                        if (attrs['bathrooms'] != null)
+                                          '${attrs['bathrooms']} KM',
+                                        if (attrs['furnished'] == true)
+                                          'Full Furnished',
+                                        if (attrs['facilities'] != null &&
+                                            attrs['facilities'].toString().isNotEmpty)
+                                          attrs['facilities'].toString(),
+                                      ],
+                                    ];
+                                    return Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          if (specs.isNotEmpty)
+                                            Text(
+                                              specs.join(' • '),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: subtextColor,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Unit tersedia: ${p['stock'] ?? 0}',
+                                            style: TextStyle(
+                                              color: subtextColor,
+                                              fontSize: 11,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
                                 ),
                                 const SizedBox(height: 8),
                                 Row(
@@ -887,9 +1433,13 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                                                 ),
                                                 onPressed: () =>
                                                     _updateCart(pid, 1),
-                                                child: const Text(
-                                                  '+ Beli',
-                                                  style: TextStyle(
+                                                child: Text(
+                                                  storeType == 'rental_kendaraan'
+                                                      ? '+ Sewa'
+                                                      : (storeType == 'homestay'
+                                                          ? '+ Booking'
+                                                          : '+ Beli'),
+                                                  style: const TextStyle(
                                                     fontSize: 11.5,
                                                     fontWeight: FontWeight.w800,
                                                   ),

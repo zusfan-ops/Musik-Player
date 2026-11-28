@@ -81,11 +81,10 @@ Future<void> showGoogleMapsReviewQrDialog(
 /// Store Settings, QR Code (Domain & Cafe Table), Online Order Queue (POS),
 /// Table Bookings, and Store View Analytics sheet for registered store owners.
 Future<void> showStoreSettingsAndQrSheet(BuildContext context) async {
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => const _StoreManagementSheet(),
+  await Navigator.of(context, rootNavigator: true).push(
+    MaterialPageRoute<void>(
+      builder: (_) => const _StoreManagementSheet(),
+    ),
   );
 }
 
@@ -118,12 +117,28 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
   final _boostTitleCtrl = TextEditingController();
   final _boostDescCtrl = TextEditingController();
   final _boostUrlCtrl = TextEditingController();
+  final _wifiSsidCtrl = TextEditingController();
+  final _wifiPassCtrl = TextEditingController();
+  final _availTablesCtrl = TextEditingController(text: '0');
+  final _tableNoteCtrl = TextEditingController();
+  final _modifiersCtrl = TextEditingController(
+    text: 'Hot, Ice, Less Sugar, Normal Sugar, Extra Shot, Oat Milk',
+  );
 
   String _storeType = 'coffeeshop';
   String _qrTable = '';
   String _qrMode = 'menu'; // menu | maps_review
   bool _isOpen = true;
   bool _showOnHome = true;
+  bool _enableOrderTracking = true;
+  bool _enableWaiterCall = true;
+  bool _enableWifiInfo = false;
+  bool _enableTableStatus = true;
+  bool _hasPowerOutlets = true;
+  bool _hasSmokingArea = false;
+  bool _enableMenuModifiers = true;
+  bool _enableJukeboxQueue = true;
+  int _selectedSectionIdx = 0;
   bool _hasStaffPin = false;
   String? _qrisImageUrl;
   String _voucherType = 'percent';
@@ -136,6 +151,7 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
   List<Map<String, dynamic>> _customers = const [];
   List<Map<String, dynamic>> _vouchers = const [];
   List<Map<String, dynamic>> _jukeboxRequests = const [];
+  List<Map<String, dynamic>> _waiterCalls = const [];
   List<Map<String, dynamic>> _boostAds = const [];
   List<Map<String, dynamic>> _cloudFinance = const [];
   List<Map<String, dynamic>> _buyerChats = const [];
@@ -177,6 +193,11 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
     _boostTitleCtrl.dispose();
     _boostDescCtrl.dispose();
     _boostUrlCtrl.dispose();
+    _wifiSsidCtrl.dispose();
+    _wifiPassCtrl.dispose();
+    _availTablesCtrl.dispose();
+    _tableNoteCtrl.dispose();
+    _modifiersCtrl.dispose();
     _ownerChatReplyCtrl.dispose();
     super.dispose();
   }
@@ -212,6 +233,25 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
       _hoursCtrl.text = st['opening_hours']?.toString() ?? '';
       _isOpen = st['is_open'] != false;
       _showOnHome = st['show_on_home'] != false;
+      _enableOrderTracking = st['enable_order_tracking'] != false;
+      _enableWaiterCall = st['enable_waiter_call'] != false;
+      _enableWifiInfo = st['enable_wifi_info'] == true;
+      _wifiSsidCtrl.text = st['wifi_ssid']?.toString() ?? '';
+      _wifiPassCtrl.text = st['wifi_password']?.toString() ?? '';
+      _enableTableStatus = st['enable_table_status'] != false;
+      _availTablesCtrl.text = (st['available_tables_count'] ?? 0).toString();
+      _hasPowerOutlets = st['has_power_outlets'] != false;
+      _hasSmokingArea = st['has_smoking_area'] == true;
+      _tableNoteCtrl.text = st['table_status_note']?.toString() ?? '';
+      _enableMenuModifiers = st['enable_menu_modifiers'] != false;
+      final mods = (st['menu_modifiers'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (mods.isNotEmpty) {
+        _modifiersCtrl.text = mods.join(', ');
+      }
+      _enableJukeboxQueue = st['enable_jukebox_queue'] != false;
       _qrisImageUrl = st['qris_image_url']?.toString();
       _hasStaffPin = data['has_staff_pin'] == true;
       _storeType = st['store_type']?.toString() ?? 'coffeeshop';
@@ -230,6 +270,9 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
           .whereType<Map<String, dynamic>>()
           .toList();
       _jukeboxRequests = (data['jukebox_requests'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+      _waiterCalls = (data['waiter_calls'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .toList();
       _boostAds = (data['boost_ads'] as List<dynamic>? ?? const [])
@@ -253,6 +296,8 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
     if (token == null || token.isEmpty) return;
 
     final prevOrdersCount = _orders.length;
+    final prevPendingCalls =
+        _waiterCalls.where((c) => c['status'] == 'pending').length;
     final prevUnreadChats = _buyerChats.fold<int>(
       0,
       (sum, c) => sum + ((c['unread_count'] as num?)?.toInt() ?? 0),
@@ -265,6 +310,11 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
     final nextOrders = (data?['orders'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
         .toList();
+    final nextCalls = (data?['waiter_calls'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final nextPendingCalls =
+        nextCalls.where((c) => c['status'] == 'pending').length;
     final nextUnreadChats = chats.fold<int>(
       0,
       (sum, c) => sum + ((c['unread_count'] as num?)?.toInt() ?? 0),
@@ -273,16 +323,18 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
     setState(() {
       if (data != null) {
         _orders = nextOrders;
+        _waiterCalls = nextCalls;
       }
       _buyerChats = chats;
     });
 
     final hasNewOrder = nextOrders.length > prevOrdersCount;
+    final hasNewCall = nextPendingCalls > prevPendingCalls;
     final hasNewChat = nextUnreadChats > prevUnreadChats;
-    if (hasNewOrder || hasNewChat) {
+    if (hasNewOrder || hasNewCall || hasNewChat) {
       unawaited(SystemSound.play(SystemSoundType.alert));
-      final msg = hasNewOrder && hasNewChat
-          ? 'Pesanan & Chat Pembeli baru masuk!'
+      final msg = hasNewCall
+          ? 'Panggilan Meja / Minta Bill baru masuk!'
           : (hasNewOrder
               ? 'Pesanan baru masuk ke Antrean Order!'
               : 'Pesan baru dari pembeli!');
@@ -316,6 +368,7 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
             'price': prod.price,
             'stock': prod.stock,
             'unit': prod.unit,
+            if (prod.attributes.isNotEmpty) 'attributes': prod.attributes,
             'is_active': prod.isActive,
           },
         )
@@ -335,6 +388,23 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
       openingHours: _hoursCtrl.text,
       isOpen: _isOpen,
       showOnHome: _showOnHome,
+      enableOrderTracking: _enableOrderTracking,
+      enableWaiterCall: _enableWaiterCall,
+      enableWifiInfo: _enableWifiInfo,
+      wifiSsid: _wifiSsidCtrl.text,
+      wifiPassword: _wifiPassCtrl.text,
+      enableTableStatus: _enableTableStatus,
+      availableTablesCount: int.tryParse(_availTablesCtrl.text.trim()) ?? 0,
+      hasPowerOutlets: _hasPowerOutlets,
+      hasSmokingArea: _hasSmokingArea,
+      tableStatusNote: _tableNoteCtrl.text,
+      enableMenuModifiers: _enableMenuModifiers,
+      menuModifiers: _modifiersCtrl.text
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList(),
+      enableJukeboxQueue: _enableJukeboxQueue,
       staffPin: _pinCtrl.text.trim().isEmpty ? null : _pinCtrl.text.trim(),
       products: productsPayload,
     );
@@ -464,56 +534,16 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 7,
-      child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.9,
-        child: Column(
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
-              child: Row(
-                children: [
-                  Icon(Icons.storefront_rounded, color: AppColors.spotifyGreen),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Toko Online, QR, Jukebox & Antrean POS',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            TabBar(
-              isScrollable: true,
-              tabs: [
-                const Tab(text: 'Pengaturan Toko'),
-                const Tab(text: 'QR Menu & Maps'),
-                const Tab(text: 'Antrean Order'),
-                const Tab(text: 'Voucher & Jukebox'),
-                const Tab(text: 'Keuangan & Boost'),
-                const Tab(text: 'Analisa & CRM'),
-                Tab(text: 'Chat Pembeli (${_buyerChats.length})'),
-              ],
-            ),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _error != null
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(_error!, textAlign: TextAlign.center),
-                          ),
-                        )
-                      : TabBarView(
-                          children: [
-                            // Tab 1: Pengaturan Toko
-                            ListView(
-                              padding: const EdgeInsets.all(16),
-                              children: [
-                                SwitchListTile(
+    final isWide = MediaQuery.sizeOf(context).width >= 840;
+    final pendingCallsCount =
+        _waiterCalls.where((c) => c['status'] == 'pending').length;
+
+    final pages = <Widget>[
+      // Tab 1: Pengaturan Toko
+      ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          SwitchListTile(
                                   contentPadding: EdgeInsets.zero,
                                   title: const Text('Status Toko Buka'),
                                   subtitle: const Text('Tampilkan badge BUKA / TUTUP di storefront & discovery'),
@@ -548,6 +578,8 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
                                   items: const [
                                     DropdownMenuItem(value: 'coffeeshop', child: Text('Coffeeshop / Cafe')),
                                     DropdownMenuItem(value: 'resto', child: Text('Restoran / Kuliner')),
+                                    DropdownMenuItem(value: 'rental_kendaraan', child: Text('Rental Mobil / Motor')),
+                                    DropdownMenuItem(value: 'homestay', child: Text('Homestay / Kost / Kontrakan')),
                                     DropdownMenuItem(value: 'retail', child: Text('Retail / Minimarket')),
                                     DropdownMenuItem(value: 'jasa', child: Text('Jasa')),
                                     DropdownMenuItem(value: 'umum', child: Text('Umum')),
@@ -753,6 +785,145 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
                                     decoration: const InputDecoration(labelText: 'Jumlah Meja (Cafe/Resto)'),
                                   ),
                                 ],
+                                const SizedBox(height: 16),
+                                Card(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Fitur Pengunjung Kafe & Customer',
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        const Text(
+                                          'Aktifkan atau nonaktifkan fitur yang tampil untuk pengunjung di halaman toko & QR Meja.',
+                                          style: TextStyle(fontSize: 12),
+                                        ),
+                                        const Divider(),
+                                        SwitchListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: const Text('1. Pelacakan Status Pesanan'),
+                                          subtitle: const Text('Pelanggan dapat melacak status Menunggu / Dibuat / Siap'),
+                                          value: _enableOrderTracking,
+                                          onChanged: (v) => setState(() => _enableOrderTracking = v),
+                                        ),
+                                        SwitchListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: const Text('2. Tombol Panggil Pelayan / Minta Bill'),
+                                          subtitle: const Text('Pelanggan bisa memanggil pelayan dari meja ke kasir POS'),
+                                          value: _enableWaiterCall,
+                                          onChanged: (v) => setState(() => _enableWaiterCall = v),
+                                        ),
+                                        SwitchListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: const Text('3. Info & QR Wi-Fi Pengunjung'),
+                                          subtitle: const Text('Tampilkan nama Wi-Fi, tombol salin sandi, & QR Connect'),
+                                          value: _enableWifiInfo,
+                                          onChanged: (v) => setState(() => _enableWifiInfo = v),
+                                        ),
+                                        if (_enableWifiInfo) ...[
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: TextField(
+                                                  controller: _wifiSsidCtrl,
+                                                  decoration: const InputDecoration(labelText: 'Nama Wi-Fi (SSID)'),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: TextField(
+                                                  controller: _wifiPassCtrl,
+                                                  decoration: const InputDecoration(labelText: 'Password Wi-Fi'),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 8),
+                                        ],
+                                        SwitchListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: const Text('4. Status Meja Kosong, Colokan & Smoking'),
+                                          subtitle: const Text('Info ketersediaan meja & fasilitas kerja (WFC)'),
+                                          value: _enableTableStatus,
+                                          onChanged: (v) => setState(() => _enableTableStatus = v),
+                                        ),
+                                        if (_enableTableStatus) ...[
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: TextField(
+                                                  controller: _availTablesCtrl,
+                                                  keyboardType: TextInputType.number,
+                                                  decoration: const InputDecoration(labelText: 'Sisa Meja Kosong'),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                flex: 2,
+                                                child: TextField(
+                                                  controller: _tableNoteCtrl,
+                                                  decoration: const InputDecoration(
+                                                    labelText: 'Catatan Meja (cth: Indoor AC)',
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: CheckboxListTile(
+                                                  contentPadding: EdgeInsets.zero,
+                                                  title: const Text('Ada Colokan', style: TextStyle(fontSize: 13)),
+                                                  value: _hasPowerOutlets,
+                                                  onChanged: (v) => setState(() => _hasPowerOutlets = v == true),
+                                                ),
+                                              ),
+                                              Expanded(
+                                                child: CheckboxListTile(
+                                                  contentPadding: EdgeInsets.zero,
+                                                  title: const Text('Area Smoking', style: TextStyle(fontSize: 13)),
+                                                  value: _hasSmokingArea,
+                                                  onChanged: (v) => setState(() => _hasSmokingArea = v == true),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                        SwitchListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: const Text('5. Kustomisasi Menu (Modifiers)'),
+                                          subtitle: const Text('Chip cepat saat checkout (Hot/Ice, Less Sugar, dll)'),
+                                          value: _enableMenuModifiers,
+                                          onChanged: (v) => setState(() => _enableMenuModifiers = v),
+                                        ),
+                                        if (_enableMenuModifiers) ...[
+                                          TextField(
+                                            controller: _modifiersCtrl,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Opsi Modifiers (pisahkan dengan koma)',
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                        ],
+                                        SwitchListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: const Text('6. Antrean Lagu Jukebox & Voting'),
+                                          subtitle: const Text('Pengunjung dapat melihat antrean lagu & memberi upvote'),
+                                          value: _enableJukeboxQueue,
+                                          onChanged: (v) => setState(() => _enableJukeboxQueue = v),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
                                 const SizedBox(height: 8),
                                 TextField(
                                   controller: _pinCtrl,
@@ -860,6 +1031,50 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
                             ListView(
                               padding: const EdgeInsets.all(14),
                               children: [
+                                if (_waiterCalls.isNotEmpty) ...[
+                                  Text(
+                                    'Panggilan Pelayan / Minta Bill (${_waiterCalls.where((c) => c['status'] == 'pending').length} aktif)',
+                                    style: const TextStyle(fontWeight: FontWeight.w800),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  for (final wc in _waiterCalls.take(8))
+                                    Card(
+                                      color: wc['status'] == 'pending'
+                                          ? Colors.amber.withValues(alpha: 0.14)
+                                          : null,
+                                      child: ListTile(
+                                        dense: true,
+                                        leading: Icon(
+                                          wc['call_type'] == 'bill'
+                                              ? Icons.receipt_long_rounded
+                                              : Icons.notifications_active_rounded,
+                                          color: wc['status'] == 'pending'
+                                              ? Colors.amber
+                                              : null,
+                                        ),
+                                        title: Text(
+                                          'Meja ${wc['table_number']} • ${(wc['call_type'] ?? 'waiter').toString().toUpperCase()}',
+                                          style: const TextStyle(fontWeight: FontWeight.w700),
+                                        ),
+                                        subtitle: wc['notes'] != null
+                                            ? Text(wc['notes'].toString())
+                                            : null,
+                                        trailing: wc['status'] == 'pending'
+                                            ? FilledButton(
+                                                onPressed: () async {
+                                                  final id = (wc['id'] as num?)?.toInt() ?? 0;
+                                                  if (id <= 0) return;
+                                                  await _api.updateStoreWaiterCallStatus(id, 'handled');
+                                                  if (!mounted) return;
+                                                  await _load();
+                                                },
+                                                child: const Text('Selesai'),
+                                              )
+                                            : const Text('Selesai', style: TextStyle(fontSize: 12)),
+                                      ),
+                                    ),
+                                  const Divider(height: 20),
+                                ],
                                 Text('Antrean Order Online (${_orders.length})',
                                     style: const TextStyle(fontWeight: FontWeight.w800)),
                                 const SizedBox(height: 8),
@@ -1212,14 +1427,141 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
                               ],
                             ),
 
-                            // Tab 7: Chat Pembeli (2-Way Store Owner <-> Registered Buyer)
-                            _buildOwnerBuyerChatsTab(),
-                          ],
-                        ),
+      // Tab 7: Chat Pembeli (2-Way Store Owner <-> Registered Buyer)
+      _buildOwnerBuyerChatsTab(),
+    ];
+
+    return Scaffold(
+      backgroundColor: AppColors.bg(context),
+      appBar: AppBar(
+        backgroundColor: AppColors.bg(context),
+        title: const Row(
+          children: [
+            Icon(Icons.storefront_rounded, color: AppColors.spotifyGreen),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Pengaturan Toko, QR & Antrean POS',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+              ),
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Muat Ulang Data Toko',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: _load,
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.spotifyGreen,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: _saving ? null : _saveAndSyncPosProducts,
+              icon: const Icon(Icons.save_rounded, size: 17),
+              label: Text(_saving ? 'Menyimpan...' : 'Simpan'),
+            ),
+          ),
+        ],
       ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(_error!, textAlign: TextAlign.center),
+                  ),
+                )
+              : isWide
+                  ? Row(
+                      children: [
+                        NavigationRail(
+                          selectedIndex: _selectedSectionIdx,
+                          onDestinationSelected: (idx) =>
+                              setState(() => _selectedSectionIdx = idx),
+                          extended: MediaQuery.sizeOf(context).width >= 1120,
+                          destinations: [
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.tune_rounded),
+                              label: Text('Pengaturan Toko'),
+                            ),
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.qr_code_2_rounded),
+                              label: Text('QR Menu & Maps'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Badge(
+                                isLabelVisible:
+                                    _orders.isNotEmpty || pendingCallsCount > 0,
+                                label: Text(
+                                  '${_orders.length + pendingCallsCount}',
+                                ),
+                                child: const Icon(Icons.receipt_long_rounded),
+                              ),
+                              label: const Text('Antrean Order'),
+                            ),
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.music_note_rounded),
+                              label: Text('Voucher & Jukebox'),
+                            ),
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.campaign_rounded),
+                              label: Text('Keuangan & Boost'),
+                            ),
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.analytics_rounded),
+                              label: Text('Analisa & CRM'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Badge(
+                                isLabelVisible: _buyerChats.isNotEmpty,
+                                label: Text('${_buyerChats.length}'),
+                                child: const Icon(Icons.chat_rounded),
+                              ),
+                              label: const Text('Chat Pembeli'),
+                            ),
+                          ],
+                        ),
+                        const VerticalDivider(width: 1),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 960),
+                              child: pages[_selectedSectionIdx],
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : DefaultTabController(
+                      length: 7,
+                      child: Column(
+                        children: [
+                          TabBar(
+                            isScrollable: true,
+                            tabs: [
+                              const Tab(text: 'Pengaturan Toko'),
+                              const Tab(text: 'QR Menu & Maps'),
+                              Tab(
+                                text:
+                                    'Antrean (${_orders.length + pendingCallsCount})',
+                              ),
+                              const Tab(text: 'Voucher & Jukebox'),
+                              const Tab(text: 'Keuangan & Boost'),
+                              const Tab(text: 'Analisa & CRM'),
+                              Tab(text: 'Chat Pembeli (${_buyerChats.length})'),
+                            ],
+                          ),
+                          Expanded(child: TabBarView(children: pages)),
+                        ],
+                      ),
+                    ),
     );
   }
 

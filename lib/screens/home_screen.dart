@@ -3093,6 +3093,24 @@ class _StoreDiscoveryAndAdsSectionState
               ),
               const SizedBox(width: 6),
               FilterChip(
+                label: const Text('Rental'),
+                selected: _filterType == 'rental_kendaraan',
+                onSelected: (sel) {
+                  setState(() => _filterType = sel ? 'rental_kendaraan' : '');
+                  _loadData();
+                },
+              ),
+              const SizedBox(width: 6),
+              FilterChip(
+                label: const Text('Homestay'),
+                selected: _filterType == 'homestay',
+                onSelected: (sel) {
+                  setState(() => _filterType = sel ? 'homestay' : '');
+                  _loadData();
+                },
+              ),
+              const SizedBox(width: 6),
+              FilterChip(
                 label: const Text('Buka Sekarang'),
                 selected: _onlyOpen,
                 onSelected: (sel) {

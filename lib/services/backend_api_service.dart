@@ -913,6 +913,19 @@ class BackendApiService {
     String? openingHours,
     bool? isOpen,
     bool? showOnHome,
+    bool? enableOrderTracking,
+    bool? enableWaiterCall,
+    bool? enableWifiInfo,
+    String? wifiSsid,
+    String? wifiPassword,
+    bool? enableTableStatus,
+    int? availableTablesCount,
+    bool? hasPowerOutlets,
+    bool? hasSmokingArea,
+    String? tableStatusNote,
+    bool? enableMenuModifiers,
+    List<String>? menuModifiers,
+    bool? enableJukeboxQueue,
     String? staffPin,
     bool clearStaffPin = false,
     List<Map<String, dynamic>>? products,
@@ -949,6 +962,32 @@ class BackendApiService {
                     : openingHours.trim(),
               if (isOpen != null) 'is_open': isOpen,
               if (showOnHome != null) 'show_on_home': showOnHome,
+              if (enableOrderTracking != null)
+                'enable_order_tracking': enableOrderTracking,
+              if (enableWaiterCall != null)
+                'enable_waiter_call': enableWaiterCall,
+              if (enableWifiInfo != null) 'enable_wifi_info': enableWifiInfo,
+              if (wifiSsid != null)
+                'wifi_ssid': wifiSsid.trim().isEmpty ? null : wifiSsid.trim(),
+              if (wifiPassword != null)
+                'wifi_password':
+                    wifiPassword.trim().isEmpty ? null : wifiPassword.trim(),
+              if (enableTableStatus != null)
+                'enable_table_status': enableTableStatus,
+              if (availableTablesCount != null)
+                'available_tables_count': availableTablesCount,
+              if (hasPowerOutlets != null)
+                'has_power_outlets': hasPowerOutlets,
+              if (hasSmokingArea != null) 'has_smoking_area': hasSmokingArea,
+              if (tableStatusNote != null)
+                'table_status_note': tableStatusNote.trim().isEmpty
+                    ? null
+                    : tableStatusNote.trim(),
+              if (enableMenuModifiers != null)
+                'enable_menu_modifiers': enableMenuModifiers,
+              if (menuModifiers != null) 'menu_modifiers_json': menuModifiers,
+              if (enableJukeboxQueue != null)
+                'enable_jukebox_queue': enableJukeboxQueue,
               if (staffPin != null && staffPin.trim().isNotEmpty)
                 'staff_pin': staffPin.trim(),
               if (clearStaffPin) 'clear_staff_pin': true,
@@ -1565,6 +1604,138 @@ class BackendApiService {
       );
     } catch (e) {
       return (order: null, error: 'Gagal menghubungi server: $e');
+    }
+  }
+
+  Future<({Map<String, dynamic>? order, String? error})> trackStoreOrder(
+    String slug,
+    String orderCode,
+  ) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/stores/${Uri.encodeComponent(slug)}/orders/track',
+      ).replace(queryParameters: {'order_code': orderCode.trim().toUpperCase()});
+      final res = await http
+          .get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(_timeout);
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return (order: decoded['data'] as Map<String, dynamic>?, error: null);
+      }
+      return (
+        order: null,
+        error: decoded['message'] as String? ?? 'Pesanan tidak ditemukan.',
+      );
+    } catch (e) {
+      return (order: null, error: 'Gagal melacak pesanan: $e');
+    }
+  }
+
+  Future<String?> callStoreWaiter(
+    String slug, {
+    required String tableNumber,
+    required String callType,
+    String? notes,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse(
+              '$baseUrl/stores/${Uri.encodeComponent(slug)}/waiter-calls',
+            ),
+            headers: const {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'table_number': tableNumber.trim(),
+              'call_type': callType,
+              if (notes != null && notes.trim().isNotEmpty)
+                'notes': notes.trim(),
+            }),
+          )
+          .timeout(_timeout);
+      if (res.statusCode >= 200 && res.statusCode < 300) return null;
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      return decoded['message'] as String? ?? 'Gagal memanggil pelayan.';
+    } catch (e) {
+      return 'Gagal menghubungi server: $e';
+    }
+  }
+
+  Future<void> updateStoreWaiterCallStatus(int callId, String status) async {
+    final token = await getToken();
+    if (token == null || token.isEmpty) return;
+    try {
+      await http
+          .patch(
+            Uri.parse('$baseUrl/store/waiter-calls/$callId'),
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({'status': status}),
+          )
+          .timeout(_timeout);
+    } catch (_) {}
+  }
+
+  Future<String?> requestPublicJukebox(
+    String slug, {
+    required String songTitle,
+    String? artistName,
+    String? requesterName,
+    String? tableNumber,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/stores/${Uri.encodeComponent(slug)}/jukebox'),
+            headers: const {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'song_title': songTitle.trim(),
+              if (artistName != null && artistName.trim().isNotEmpty)
+                'artist_name': artistName.trim(),
+              if (requesterName != null && requesterName.trim().isNotEmpty)
+                'requester_name': requesterName.trim(),
+              if (tableNumber != null && tableNumber.trim().isNotEmpty)
+                'table_number': tableNumber.trim(),
+            }),
+          )
+          .timeout(_timeout);
+      if (res.statusCode >= 200 && res.statusCode < 300) return null;
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      return decoded['message'] as String? ?? 'Gagal mengirim request lagu.';
+    } catch (e) {
+      return 'Gagal menghubungi server: $e';
+    }
+  }
+
+  Future<int?> voteJukeboxRequest(String slug, int requestId) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse(
+              '$baseUrl/stores/${Uri.encodeComponent(slug)}/jukebox/$requestId/vote',
+            ),
+            headers: const {'Accept': 'application/json'},
+          )
+          .timeout(_timeout);
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final decoded =
+            jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        return ((decoded['data'] as Map?)?['votes_count'] as num?)?.toInt();
+      }
+      return null;
+    } catch (_) {
+      return null;
     }
   }
 }

@@ -4,6 +4,8 @@ import 'dart:io';
 enum PosBusinessType {
   coffeeshop,
   roastery,
+  rentalKendaraan,
+  homestay,
   general,
 }
 
@@ -11,6 +13,8 @@ extension PosBusinessTypeExt on PosBusinessType {
   String get label => switch (this) {
         PosBusinessType.coffeeshop => 'Coffeeshop',
         PosBusinessType.roastery => 'Roastery',
+        PosBusinessType.rentalKendaraan => 'Rental Mobil / Motor',
+        PosBusinessType.homestay => 'Homestay / Kost',
         PosBusinessType.general => 'Produk Umum',
       };
 }
@@ -119,6 +123,7 @@ class PosProduct {
   final int stock;
   final String unit;
   final String? imagePath;
+  final Map<String, dynamic> attributes;
   final bool isActive;
 
   const PosProduct({
@@ -131,6 +136,7 @@ class PosProduct {
     this.stock = 50,
     this.unit = 'pcs',
     this.imagePath,
+    this.attributes = const {},
     this.isActive = true,
   });
 
@@ -150,6 +156,7 @@ class PosProduct {
     String? unit,
     String? imagePath,
     bool clearImagePath = false,
+    Map<String, dynamic>? attributes,
     bool? isActive,
   }) {
     return PosProduct(
@@ -162,6 +169,7 @@ class PosProduct {
       stock: stock ?? this.stock,
       unit: unit ?? this.unit,
       imagePath: clearImagePath ? null : (imagePath ?? this.imagePath),
+      attributes: attributes ?? this.attributes,
       isActive: isActive ?? this.isActive,
     );
   }
@@ -176,10 +184,12 @@ class PosProduct {
         'stock': stock,
         'unit': unit,
         'imagePath': ?imagePath,
+        if (attributes.isNotEmpty) 'attributes': attributes,
         'isActive': isActive,
       };
 
   factory PosProduct.fromJson(Map<String, dynamic> json) {
+    final rawAttrs = json['attributes'];
     return PosProduct(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
@@ -190,6 +200,9 @@ class PosProduct {
       stock: (json['stock'] as num?)?.toInt() ?? 0,
       unit: json['unit']?.toString() ?? 'pcs',
       imagePath: json['imagePath'] as String?,
+      attributes: rawAttrs is Map
+          ? Map<String, dynamic>.from(rawAttrs)
+          : const {},
       isActive: json['isActive'] as bool? ?? true,
     );
   }

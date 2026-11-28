@@ -9,7 +9,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Store extends Model
 {
-    public const TYPES = ['coffeeshop', 'resto', 'retail', 'jasa', 'umum'];
+    public const TYPES = [
+        'coffeeshop',
+        'resto',
+        'retail',
+        'jasa',
+        'rental_kendaraan',
+        'homestay',
+        'umum',
+    ];
 
     public const RESERVED_SLUGS = [
         'admin',

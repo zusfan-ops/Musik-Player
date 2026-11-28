@@ -117,7 +117,10 @@ class _PosScreenState extends State<PosScreen>
     if (!mounted) return;
     final pos = context.read<PosProvider>();
     final sig = pos.products
-        .map((p) => '${p.id}:${p.name}:${p.price}:${p.stock}:${p.isActive}')
+        .map(
+          (p) =>
+              '${p.id}:${p.name}:${p.price}:${p.stock}:${p.unit}:${p.isActive}:${p.attributes}',
+        )
         .join('|');
     if (sig == _lastSyncedProductsSig || pos.products.isEmpty) return;
     _lastSyncedProductsSig = sig;
@@ -130,6 +133,7 @@ class _PosScreenState extends State<PosScreen>
             'price': prod.price,
             'stock': prod.stock,
             'unit': prod.unit,
+            if (prod.attributes.isNotEmpty) 'attributes': prod.attributes,
             'is_active': prod.isActive,
           },
         )
@@ -1854,14 +1858,57 @@ class _PosProductsTabState extends State<_PosProductsTab> {
     final stockCtrl = TextEditingController(
       text: existing != null ? existing.stock.toString() : '50',
     );
-    final unitCtrl = TextEditingController(text: existing?.unit ?? 'pcs');
+    final bType = pos.profile.businessType;
+    final isRental = bType == PosBusinessType.rentalKendaraan;
+    final isHomestay = bType == PosBusinessType.homestay;
+    final existingAttrs = existing?.attributes ?? const <String, dynamic>{};
+
+    final unitCtrl = TextEditingController(
+      text: existing?.unit ?? (isRental ? 'hari' : (isHomestay ? 'bulan' : 'pcs')),
+    );
     String? pickedImagePath = existing?.imagePath;
+
+    // Rental Kendaraan adaptive state
+    String vehicleType = existingAttrs['vehicle_type']?.toString() ?? 'Mobil';
+    String rentalPeriod = existingAttrs['rental_period']?.toString() ??
+        (isHomestay ? 'Bulanan' : 'Harian');
+    String transmission = existingAttrs['transmission']?.toString() ?? 'Matic';
+    String fuelType = existingAttrs['fuel_type']?.toString() ?? 'Bensin';
+    bool withDriver = existingAttrs['with_driver'] == true;
+    final seatsCtrl = TextEditingController(
+      text: existingAttrs['seats']?.toString() ?? '4',
+    );
+    final yearCtrl = TextEditingController(
+      text: existingAttrs['year']?.toString() ?? '2023',
+    );
+
+    // Homestay / Kost adaptive state
+    String propertyType = existingAttrs['property_type']?.toString() ?? 'Kost';
+    bool furnished = existingAttrs['furnished'] != false;
+    final bedroomsCtrl = TextEditingController(
+      text: existingAttrs['bedrooms']?.toString() ?? '1',
+    );
+    final bathroomsCtrl = TextEditingController(
+      text: existingAttrs['bathrooms']?.toString() ?? '1',
+    );
+    final facilitiesCtrl = TextEditingController(
+      text: existingAttrs['facilities']?.toString() ??
+          'AC, Wi-Fi, Parkir, Kamar Mandi Dalam',
+    );
 
     await showDialog<void>(
       context: context,
       builder: (dCtx) => StatefulBuilder(
         builder: (ctx, setDState) => AlertDialog(
-          title: Text(existing == null ? 'Tambah Produk' : 'Edit Produk'),
+          title: Text(
+            existing == null
+                ? (isRental
+                    ? 'Tambah Unit Kendaraan'
+                    : (isHomestay ? 'Tambah Kamar / Properti' : 'Tambah Produk'))
+                : (isRental
+                    ? 'Edit Unit Kendaraan'
+                    : (isHomestay ? 'Edit Kamar / Properti' : 'Edit Produk')),
+          ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1959,21 +2006,188 @@ class _PosProductsTabState extends State<_PosProductsTab> {
                 const SizedBox(height: 8),
                 TextField(
                   controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Nama Produk'),
+                  decoration: InputDecoration(
+                    labelText: isRental
+                        ? 'Nama Kendaraan (mis. Avanza / Vario 160)'
+                        : (isHomestay
+                            ? 'Nama Unit / Kamar (mis. Kamar VIP / Rumah Tipe 45)'
+                            : 'Nama Produk'),
+                  ),
                 ),
                 TextField(
                   controller: catCtrl,
-                  decoration: const InputDecoration(labelText: 'Kategori'),
+                  decoration: InputDecoration(
+                    labelText: isRental
+                        ? 'Merek / Kategori (mis. MPV / Matic)'
+                        : (isHomestay ? 'Tipe / Blok (mis. VIP / Lantai 2)' : 'Kategori'),
+                  ),
                 ),
+                if (isRental) ...[
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: vehicleType,
+                    decoration: const InputDecoration(labelText: 'Jenis Kendaraan'),
+                    items: const [
+                      DropdownMenuItem(value: 'Mobil', child: Text('Mobil')),
+                      DropdownMenuItem(value: 'Motor', child: Text('Motor')),
+                      DropdownMenuItem(value: 'Minibus / Travel', child: Text('Minibus / Travel')),
+                    ],
+                    onChanged: (v) => setDState(() => vehicleType = v ?? 'Mobil'),
+                  ),
+                  DropdownButtonFormField<String>(
+                    initialValue: rentalPeriod,
+                    decoration: const InputDecoration(labelText: 'Periode Sewa'),
+                    items: const [
+                      DropdownMenuItem(value: 'Harian', child: Text('Harian (/ hari)')),
+                      DropdownMenuItem(value: 'Mingguan', child: Text('Mingguan (/ minggu)')),
+                      DropdownMenuItem(value: 'Bulanan', child: Text('Bulanan (/ bulan)')),
+                      DropdownMenuItem(value: 'Tahunan', child: Text('Tahunan (/ tahun)')),
+                    ],
+                    onChanged: (v) {
+                      setDState(() {
+                        rentalPeriod = v ?? 'Harian';
+                        unitCtrl.text = switch (rentalPeriod) {
+                          'Mingguan' => 'minggu',
+                          'Bulanan' => 'bulan',
+                          'Tahunan' => 'tahun',
+                          _ => 'hari',
+                        };
+                      });
+                    },
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: transmission,
+                          decoration: const InputDecoration(labelText: 'Transmisi'),
+                          items: const [
+                            DropdownMenuItem(value: 'Matic', child: Text('Matic')),
+                            DropdownMenuItem(value: 'Manual', child: Text('Manual')),
+                          ],
+                          onChanged: (v) => setDState(() => transmission = v ?? 'Matic'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: fuelType,
+                          decoration: const InputDecoration(labelText: 'BBM'),
+                          items: const [
+                            DropdownMenuItem(value: 'Bensin', child: Text('Bensin')),
+                            DropdownMenuItem(value: 'Solar / Diesel', child: Text('Solar / Diesel')),
+                            DropdownMenuItem(value: 'Listrik (EV)', child: Text('Listrik (EV)')),
+                          ],
+                          onChanged: (v) => setDState(() => fuelType = v ?? 'Bensin'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: seatsCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Kursi'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: yearCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Tahun'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Termasuk Sopir', style: TextStyle(fontSize: 13)),
+                    subtitle: Text(
+                      withDriver ? 'Dengan Sopir' : 'Lepas Kunci',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                    value: withDriver,
+                    onChanged: (v) => setDState(() => withDriver = v),
+                  ),
+                ] else if (isHomestay) ...[
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: propertyType,
+                    decoration: const InputDecoration(labelText: 'Jenis Properti / Hunian'),
+                    items: const [
+                      DropdownMenuItem(value: 'Kost', child: Text('Kost')),
+                      DropdownMenuItem(value: 'Homestay / Villa', child: Text('Homestay / Villa')),
+                      DropdownMenuItem(value: 'Kontrakan / Rumah', child: Text('Kontrakan / Rumah')),
+                      DropdownMenuItem(value: 'Apartemen', child: Text('Apartemen')),
+                    ],
+                    onChanged: (v) => setDState(() => propertyType = v ?? 'Kost'),
+                  ),
+                  DropdownButtonFormField<String>(
+                    initialValue: rentalPeriod,
+                    decoration: const InputDecoration(labelText: 'Periode Sewa'),
+                    items: const [
+                      DropdownMenuItem(value: 'Harian', child: Text('Harian (/ malam)')),
+                      DropdownMenuItem(value: 'Bulanan', child: Text('Bulanan (/ bulan)')),
+                      DropdownMenuItem(value: 'Tahunan', child: Text('Tahunan (/ tahun)')),
+                    ],
+                    onChanged: (v) {
+                      setDState(() {
+                        rentalPeriod = v ?? 'Bulanan';
+                        unitCtrl.text = switch (rentalPeriod) {
+                          'Harian' => 'malam',
+                          'Tahunan' => 'tahun',
+                          _ => 'bulan',
+                        };
+                      });
+                    },
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: bedroomsCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Kamar Tidur'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: bathroomsCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Kamar Mandi'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  TextField(
+                    controller: facilitiesCtrl,
+                    decoration: const InputDecoration(labelText: 'Fasilitas (AC, Wi-Fi, Parkir)'),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Full Furnished', style: TextStyle(fontSize: 13)),
+                    value: furnished,
+                    onChanged: (v) => setDState(() => furnished = v),
+                  ),
+                ],
                 TextField(
                   controller: skuCtrl,
-                  decoration: const InputDecoration(labelText: 'SKU / Kode'),
+                  decoration: InputDecoration(
+                    labelText: isRental ? 'Plat / Kode Unit' : 'SKU / Kode',
+                  ),
                 ),
                 TextField(
                   controller: priceCtrl,
                   keyboardType: TextInputType.number,
-                  decoration:
-                      const InputDecoration(labelText: 'Harga Jual (Rp)'),
+                  decoration: InputDecoration(
+                    labelText: (isRental || isHomestay)
+                        ? 'Tarif Sewa (Rp)'
+                        : 'Harga Jual (Rp)',
+                  ),
                 ),
                 TextField(
                   controller: costCtrl,
@@ -1987,7 +2201,11 @@ class _PosProductsTabState extends State<_PosProductsTab> {
                       child: TextField(
                         controller: stockCtrl,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Stok'),
+                        decoration: InputDecoration(
+                          labelText: (isRental || isHomestay)
+                              ? 'Unit Tersedia'
+                              : 'Stok',
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -2015,6 +2233,24 @@ class _PosProductsTabState extends State<_PosProductsTab> {
               onPressed: () async {
                 final name = nameCtrl.text.trim();
                 if (name.isEmpty) return;
+                final attrs = <String, dynamic>{
+                  if (isRental) ...{
+                    'vehicle_type': vehicleType,
+                    'rental_period': rentalPeriod,
+                    'transmission': transmission,
+                    'fuel_type': fuelType,
+                    'seats': int.tryParse(seatsCtrl.text.trim()) ?? 4,
+                    'year': yearCtrl.text.trim(),
+                    'with_driver': withDriver,
+                  } else if (isHomestay) ...{
+                    'property_type': propertyType,
+                    'rental_period': rentalPeriod,
+                    'bedrooms': int.tryParse(bedroomsCtrl.text.trim()) ?? 1,
+                    'bathrooms': int.tryParse(bathroomsCtrl.text.trim()) ?? 1,
+                    'furnished': furnished,
+                    'facilities': facilitiesCtrl.text.trim(),
+                  },
+                };
                 final prod = PosProduct(
                   id: existing?.id ??
                       'prod_${DateTime.now().microsecondsSinceEpoch}',
@@ -2029,6 +2265,7 @@ class _PosProductsTabState extends State<_PosProductsTab> {
                       ? 'pcs'
                       : unitCtrl.text.trim(),
                   imagePath: pickedImagePath,
+                  attributes: attrs,
                 );
                 await pos.saveProduct(prod);
                 if (dCtx.mounted) Navigator.pop(dCtx);
@@ -2043,6 +2280,11 @@ class _PosProductsTabState extends State<_PosProductsTab> {
     skuCtrl.dispose();
     catCtrl.dispose();
     priceCtrl.dispose();
+    seatsCtrl.dispose();
+    yearCtrl.dispose();
+    bedroomsCtrl.dispose();
+    bathroomsCtrl.dispose();
+    facilitiesCtrl.dispose();
     costCtrl.dispose();
     stockCtrl.dispose();
     unitCtrl.dispose();

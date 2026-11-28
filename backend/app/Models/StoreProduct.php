@@ -17,6 +17,7 @@ class StoreProduct extends Model
         'unit',
         'description',
         'image_url',
+        'attributes_json',
         'is_active',
         'views_count',
     ];
@@ -26,6 +27,7 @@ class StoreProduct extends Model
         return [
             'price' => 'float',
             'stock' => 'integer',
+            'attributes_json' => 'array',
             'is_active' => 'boolean',
             'views_count' => 'integer',
         ];

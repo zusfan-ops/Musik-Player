@@ -14,6 +14,7 @@ use App\Models\StoreJukeboxRequest;
 use App\Models\StoreOrder;
 use App\Models\StoreProduct;
 use App\Models\StoreVoucher;
+use App\Models\StoreWaiterCall;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -211,7 +212,8 @@ class StoreApiController extends Controller
                 'bookings' => $store->bookings()->limit(30)->get(),
                 'customers' => $store->customers()->orderByDesc('last_order_at')->limit(50)->get(),
                 'vouchers' => $store->vouchers()->limit(30)->get(),
-                'jukebox_requests' => $store->jukeboxRequests()->limit(30)->get(),
+                'jukebox_requests' => $store->jukeboxRequests()->orderByDesc('votes_count')->latest()->limit(30)->get(),
+                'waiter_calls' => $store->waiterCalls()->latest()->limit(30)->get(),
                 'reviews' => $store->reviews()->limit(20)->get(),
                 'boost_ads' => $store->adCampaigns()->limit(20)->get(),
                 'finance_entries' => $store->financeEntries()->limit(100)->get(),
@@ -222,7 +224,7 @@ class StoreApiController extends Controller
     public function upsertMyStore(Request $request): JsonResponse
     {
         $user = $request->user();
-        $existing = $user->store;
+        $existing = $user->store()->first();
 
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
@@ -251,6 +253,20 @@ class StoreApiController extends Controller
             'now_playing_artist' => ['nullable', 'string', 'max:160'],
             'is_active' => ['sometimes', 'boolean'],
             'show_on_home' => ['sometimes', 'boolean'],
+            'enable_order_tracking' => ['sometimes', 'boolean'],
+            'enable_waiter_call' => ['sometimes', 'boolean'],
+            'enable_wifi_info' => ['sometimes', 'boolean'],
+            'wifi_ssid' => ['nullable', 'string', 'max:100'],
+            'wifi_password' => ['nullable', 'string', 'max:100'],
+            'enable_table_status' => ['sometimes', 'boolean'],
+            'available_tables_count' => ['nullable', 'integer', 'min:0', 'max:200'],
+            'has_power_outlets' => ['sometimes', 'boolean'],
+            'has_smoking_area' => ['sometimes', 'boolean'],
+            'table_status_note' => ['nullable', 'string', 'max:160'],
+            'enable_menu_modifiers' => ['sometimes', 'boolean'],
+            'menu_modifiers_json' => ['nullable', 'array', 'max:20'],
+            'menu_modifiers_json.*' => ['string', 'max:40'],
+            'enable_jukebox_queue' => ['sometimes', 'boolean'],
             'products' => ['sometimes', 'array', 'max:200'],
             'products.*.client_uid' => ['required', 'string', 'max:80'],
             'products.*.name' => ['required', 'string', 'max:140'],
@@ -258,6 +274,7 @@ class StoreApiController extends Controller
             'products.*.price' => ['required', 'numeric', 'min:0'],
             'products.*.stock' => ['nullable', 'integer', 'min:0'],
             'products.*.unit' => ['nullable', 'string', 'max:20'],
+            'products.*.attributes' => ['nullable', 'array', 'max:20'],
             'products.*.is_active' => ['sometimes', 'boolean'],
         ]);
 
@@ -277,6 +294,21 @@ class StoreApiController extends Controller
                 'is_open' => $data['is_open'] ?? ($existing?->is_open ?? true),
                 'is_active' => $data['is_active'] ?? true,
                 'show_on_home' => $data['show_on_home'] ?? ($existing?->show_on_home ?? true),
+                'enable_order_tracking' => $data['enable_order_tracking'] ?? ($existing?->enable_order_tracking ?? true),
+                'enable_waiter_call' => $data['enable_waiter_call'] ?? ($existing?->enable_waiter_call ?? true),
+                'enable_wifi_info' => $data['enable_wifi_info'] ?? ($existing?->enable_wifi_info ?? false),
+                'wifi_ssid' => array_key_exists('wifi_ssid', $data) ? $data['wifi_ssid'] : $existing?->wifi_ssid,
+                'wifi_password' => array_key_exists('wifi_password', $data) ? $data['wifi_password'] : $existing?->wifi_password,
+                'enable_table_status' => $data['enable_table_status'] ?? ($existing?->enable_table_status ?? true),
+                'available_tables_count' => $data['available_tables_count'] ?? ($existing?->available_tables_count ?? 0),
+                'has_power_outlets' => $data['has_power_outlets'] ?? ($existing?->has_power_outlets ?? true),
+                'has_smoking_area' => $data['has_smoking_area'] ?? ($existing?->has_smoking_area ?? false),
+                'table_status_note' => array_key_exists('table_status_note', $data) ? $data['table_status_note'] : $existing?->table_status_note,
+                'enable_menu_modifiers' => $data['enable_menu_modifiers'] ?? ($existing?->enable_menu_modifiers ?? true),
+                'menu_modifiers_json' => array_key_exists('menu_modifiers_json', $data)
+                    ? array_values(array_filter(array_map('trim', $data['menu_modifiers_json'] ?? [])))
+                    : ($existing?->menu_modifiers_json ?? Store::DEFAULT_MENU_MODIFIERS),
+                'enable_jukebox_queue' => $data['enable_jukebox_queue'] ?? ($existing?->enable_jukebox_queue ?? true),
             ];
             if (!empty($data['clear_staff_pin'])) {
                 $attrs['staff_pin_hash'] = null;
@@ -307,6 +339,7 @@ class StoreApiController extends Controller
                             'price' => (float) $p['price'],
                             'stock' => (int) ($p['stock'] ?? 0),
                             'unit' => trim((string) ($p['unit'] ?? 'pcs')) ?: 'pcs',
+                            'attributes_json' => is_array($p['attributes'] ?? null) ? $p['attributes'] : null,
                             'is_active' => $p['is_active'] ?? true,
                         ]
                     );
@@ -662,6 +695,7 @@ class StoreApiController extends Controller
             'products.*.price' => ['required', 'numeric', 'min:0'],
             'products.*.stock' => ['nullable', 'integer', 'min:0'],
             'products.*.unit' => ['nullable', 'string', 'max:20'],
+            'products.*.attributes' => ['nullable', 'array', 'max:20'],
             'products.*.is_active' => ['sometimes', 'boolean'],
         ]);
 
@@ -680,6 +714,7 @@ class StoreApiController extends Controller
                         'price' => (float) $p['price'],
                         'stock' => (int) ($p['stock'] ?? 0),
                         'unit' => trim((string) ($p['unit'] ?? 'pcs')) ?: 'pcs',
+                        'attributes_json' => is_array($p['attributes'] ?? null) ? $p['attributes'] : null,
                         'is_active' => $p['is_active'] ?? true,
                     ]
                 );
@@ -1026,6 +1061,19 @@ class StoreApiController extends Controller
             'rating_count' => $store->rating_count,
             'is_active' => $store->is_active,
             'show_on_home' => $store->show_on_home,
+            'enable_order_tracking' => (bool) $store->enable_order_tracking,
+            'enable_waiter_call' => (bool) $store->enable_waiter_call,
+            'enable_wifi_info' => (bool) $store->enable_wifi_info,
+            'wifi_ssid' => $store->wifi_ssid,
+            'wifi_password' => $store->wifi_password,
+            'enable_table_status' => (bool) $store->enable_table_status,
+            'available_tables_count' => (int) $store->available_tables_count,
+            'has_power_outlets' => (bool) $store->has_power_outlets,
+            'has_smoking_area' => (bool) $store->has_smoking_area,
+            'table_status_note' => $store->table_status_note,
+            'enable_menu_modifiers' => (bool) $store->enable_menu_modifiers,
+            'menu_modifiers' => $store->menu_modifiers_json ?: Store::DEFAULT_MENU_MODIFIERS,
+            'enable_jukebox_queue' => (bool) $store->enable_jukebox_queue,
             'views_count' => $store->views_count,
         ];
 
@@ -1038,11 +1086,139 @@ class StoreApiController extends Controller
                 'price' => $p->price,
                 'stock' => $p->stock,
                 'unit' => $p->unit,
+                'attributes' => $p->attributes_json ?? [],
                 'is_active' => $p->is_active,
                 'views_count' => $p->views_count,
             ])->values();
+
+            if ($store->enable_jukebox_queue) {
+                $payload['jukebox_queue'] = $store->jukeboxRequests()
+                    ->whereIn('status', ['queued', 'playing'])
+                    ->orderByDesc('votes_count')
+                    ->orderBy('id')
+                    ->limit(15)
+                    ->get(['id', 'requester_name', 'table_number', 'song_title', 'artist_name', 'votes_count', 'status']);
+            }
         }
 
         return $payload;
+    }
+
+    public function trackOrder(Request $request, string $slug): JsonResponse
+    {
+        $store = Store::publiclyVisible()->where('slug', strtolower(trim($slug)))->firstOrFail();
+        if (!$store->enable_order_tracking) {
+            return response()->json(['message' => 'Fitur pelacakan pesanan dinonaktifkan oleh toko.'], 403);
+        }
+
+        $code = strtoupper(trim((string) $request->query('order_code', '')));
+        if ($code === '') {
+            return response()->json(['message' => 'Kode pesanan wajib diisi.'], 422);
+        }
+
+        $order = StoreOrder::where('store_id', $store->id)
+            ->where('order_code', $code)
+            ->first();
+
+        if (!$order) {
+            return response()->json(['message' => 'Pesanan tidak ditemukan.'], 404);
+        }
+
+        return response()->json([
+            'data' => [
+                'order_code' => $order->order_code,
+                'status' => $order->status,
+                'table_number' => $order->table_number,
+                'total_amount' => (float) $order->total_amount,
+                'created_at' => $order->created_at?->toIso8601String(),
+                'updated_at' => $order->updated_at?->toIso8601String(),
+            ],
+        ]);
+    }
+
+    public function createWaiterCall(Request $request, string $slug): JsonResponse
+    {
+        $store = Store::publiclyVisible()->where('slug', strtolower(trim($slug)))->firstOrFail();
+        if (!$store->enable_waiter_call) {
+            return response()->json(['message' => 'Fitur panggil pelayan dinonaktifkan oleh toko.'], 403);
+        }
+
+        $data = $request->validate([
+            'table_number' => ['required', 'string', 'max:20'],
+            'call_type' => ['required', Rule::in(['waiter', 'bill', 'cutlery', 'ice'])],
+            'notes' => ['nullable', 'string', 'max:250'],
+        ]);
+
+        $call = StoreWaiterCall::create([
+            'store_id' => $store->id,
+            'table_number' => trim($data['table_number']),
+            'call_type' => $data['call_type'],
+            'notes' => isset($data['notes']) ? trim((string) $data['notes']) ?: null : null,
+            'status' => 'pending',
+        ]);
+
+        return response()->json(['data' => $call], 201);
+    }
+
+    public function updateWaiterCallStatus(Request $request, StoreWaiterCall $waiterCall): JsonResponse
+    {
+        $store = $request->user()->store()->first();
+        if (!$store || (int) $waiterCall->store_id !== (int) $store->id) {
+            return response()->json(['message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $data = $request->validate([
+            'status' => ['required', Rule::in(['pending', 'handled'])],
+        ]);
+        $waiterCall->update(['status' => $data['status']]);
+
+        return response()->json(['data' => $waiterCall]);
+    }
+
+    public function requestPublicJukebox(Request $request, string $slug): JsonResponse
+    {
+        $store = Store::publiclyVisible()->where('slug', strtolower(trim($slug)))->firstOrFail();
+        if (!$store->enable_jukebox_queue) {
+            return response()->json(['message' => 'Fitur antrean jukebox dinonaktifkan oleh toko.'], 403);
+        }
+
+        $data = $request->validate([
+            'song_title' => ['required', 'string', 'min:2', 'max:160'],
+            'artist_name' => ['nullable', 'string', 'max:120'],
+            'requester_name' => ['nullable', 'string', 'max:80'],
+            'table_number' => ['nullable', 'string', 'max:20'],
+        ]);
+
+        $reqItem = StoreJukeboxRequest::create([
+            'store_id' => $store->id,
+            'song_title' => trim($data['song_title']),
+            'artist_name' => isset($data['artist_name']) ? trim((string) $data['artist_name']) ?: null : null,
+            'requester_name' => isset($data['requester_name']) ? trim((string) $data['requester_name']) ?: 'Pengunjung' : 'Pengunjung',
+            'table_number' => isset($data['table_number']) ? trim((string) $data['table_number']) ?: null : null,
+            'votes_count' => 1,
+            'status' => 'queued',
+        ]);
+
+        return response()->json(['data' => $reqItem], 201);
+    }
+
+    public function voteJukebox(string $slug, StoreJukeboxRequest $jukeboxRequest): JsonResponse
+    {
+        $store = Store::publiclyVisible()->where('slug', strtolower(trim($slug)))->firstOrFail();
+        if (!$store->enable_jukebox_queue) {
+            return response()->json(['message' => 'Fitur antrean jukebox dinonaktifkan oleh toko.'], 403);
+        }
+        if ((int) $jukeboxRequest->store_id !== (int) $store->id) {
+            return response()->json(['message' => 'Request lagu tidak ditemukan.'], 404);
+        }
+
+        $jukeboxRequest->increment('votes_count');
+
+        return response()->json([
+            'data' => [
+                'id' => $jukeboxRequest->id,
+                'votes_count' => $jukeboxRequest->votes_count,
+            ],
+        ]);
     }
 }

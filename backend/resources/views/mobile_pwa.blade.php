@@ -869,12 +869,19 @@
         function renderStores(root) {
             root.appendChild(el('div', { class: 'section-title' }, 'Toko & Rekomendasi'));
             const chips = el('div', { class: 'chips' });
-            ['Semua', 'Coffeeshop', 'Resto', 'Buka Sekarang'].forEach((cat) => {
+            [
+                ['Semua', 'Semua'],
+                ['coffeeshop', 'Coffeeshop'],
+                ['resto', 'Resto'],
+                ['rental_kendaraan', 'Rental'],
+                ['homestay', 'Homestay / Kost'],
+                ['Buka Sekarang', 'Buka Sekarang']
+            ].forEach(([val, label]) => {
                 const c = el('button', {
-                    class: 'chip' + (state.storeCategory === cat ? ' active' : ''),
+                    class: 'chip' + (state.storeCategory === val ? ' active' : ''),
                     type: 'button',
-                    onClick: () => { state.storeCategory = cat; render(); }
-                }, cat);
+                    onClick: () => { state.storeCategory = val; render(); }
+                }, label);
                 chips.appendChild(c);
             });
             root.appendChild(chips);
