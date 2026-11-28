@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
@@ -142,6 +143,7 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
   final _ownerChatReplyCtrl = TextEditingController();
   bool _sendingOwnerChat = false;
   Timer? _addrDebounce;
+  Timer? _livePollTimer;
   List<PlaceSuggestion> _addrSuggestions = const [];
   bool _searchingAddr = false;
 
@@ -149,10 +151,15 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
   void initState() {
     super.initState();
     unawaited(_load());
+    _livePollTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => unawaited(_pollIncomingUpdates()),
+    );
   }
 
   @override
   void dispose() {
+    _livePollTimer?.cancel();
     _addrDebounce?.cancel();
     _nameCtrl.dispose();
     _slugCtrl.dispose();
@@ -238,6 +245,57 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
       _buyerChats = chats;
       _loading = false;
     });
+  }
+
+  Future<void> _pollIncomingUpdates() async {
+    if (_loading || _saving) return;
+    final token = await _api.getToken();
+    if (token == null || token.isEmpty) return;
+
+    final prevOrdersCount = _orders.length;
+    final prevUnreadChats = _buyerChats.fold<int>(
+      0,
+      (sum, c) => sum + ((c['unread_count'] as num?)?.toInt() ?? 0),
+    );
+
+    final data = await _api.fetchMyStore();
+    final chats = await _api.fetchOwnerStoreChats();
+    if (!mounted) return;
+
+    final nextOrders = (data?['orders'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final nextUnreadChats = chats.fold<int>(
+      0,
+      (sum, c) => sum + ((c['unread_count'] as num?)?.toInt() ?? 0),
+    );
+
+    setState(() {
+      if (data != null) {
+        _orders = nextOrders;
+      }
+      _buyerChats = chats;
+    });
+
+    final hasNewOrder = nextOrders.length > prevOrdersCount;
+    final hasNewChat = nextUnreadChats > prevUnreadChats;
+    if (hasNewOrder || hasNewChat) {
+      unawaited(SystemSound.play(SystemSoundType.alert));
+      final msg = hasNewOrder && hasNewChat
+          ? 'Pesanan & Chat Pembeli baru masuk!'
+          : (hasNewOrder
+              ? 'Pesanan baru masuk ke Antrean Order!'
+              : 'Pesan baru dari pembeli!');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.spotifyGreen,
+          content: Text(
+            msg,
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _saveAndSyncPosProducts() async {

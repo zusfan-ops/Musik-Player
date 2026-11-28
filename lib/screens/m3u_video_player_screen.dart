@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +15,7 @@ import '../models/music_models.dart';
 import '../providers/music_provider.dart';
 import '../providers/profile_jellyfin_provider.dart';
 import '../services/newtube_service.dart';
+import '../services/srt_subtitle_service.dart';
 import '../theme/app_theme.dart';
 
 /// Helper that routes M3U / media tracks automatically to Video Player when `isVideo == true`,
@@ -102,6 +104,53 @@ class _M3uVideoPlayerScreenState extends State<M3uVideoPlayerScreen> {
   String _channelFilter = '';
   StreamSubscription<bool>? _pipSub;
   MusicProvider? _musicRef;
+  List<SubtitleCue> _subtitles = const [];
+  String? _subtitleFileName;
+
+  Future<void> _pickSubtitleFile() async {
+    if (_subtitles.isNotEmpty) {
+      setState(() {
+        _subtitles = const [];
+        _subtitleFileName = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Subtitle dimatikan.')),
+      );
+      return;
+    }
+
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['srt', 'vtt'],
+    );
+    if (!mounted || files.isEmpty) return;
+    final path = files.first.path;
+    if (path == null || path.isEmpty) return;
+
+    try {
+      final raw = await File(path).readAsString();
+      final parsed = SrtSubtitleService.parse(raw);
+      if (!mounted) return;
+      if (parsed.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('File subtitle kosong atau format tidak dikenali.')),
+        );
+        return;
+      }
+      setState(() {
+        _subtitles = parsed;
+        _subtitleFileName = files.first.name;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Subtitle dimuat: $_subtitleFileName (${parsed.length} baris)')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal memuat subtitle: $e')),
+      );
+    }
+  }
 
   TrackItem get _currentItem => widget.playlistItems[_currentIndex];
 
@@ -896,6 +945,52 @@ class _M3uVideoPlayerScreenState extends State<M3uVideoPlayerScreen> {
                   ),
                 ),
 
+              if (_subtitles.isNotEmpty && !_isInPipMode)
+                Positioned(
+                  left: 20,
+                  right: 20,
+                  bottom: _showControls ? 84 : 24,
+                  child: IgnorePointer(
+                    child: ValueListenableBuilder<VideoPlayerValue>(
+                      valueListenable:
+                          _useMediaKit ? _mkValueNotifier : (ctrl ?? _mkValueNotifier),
+                      builder: (_, val, _) {
+                        final cue = SrtSubtitleService.cueAt(_subtitles, val.position);
+                        if (cue == null || cue.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        return Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              cue,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                shadows: [
+                                  Shadow(
+                                    color: Colors.black,
+                                    blurRadius: 4,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+
               // 2. Interactive OSD Controls
               if (_gestureBrightness < 0.99)
                 IgnorePointer(
@@ -1071,6 +1166,22 @@ class _M3uVideoPlayerScreenState extends State<M3uVideoPlayerScreen> {
                                       .read<MusicProvider>()
                                       .enterPictureInPicture();
                                 },
+                              ),
+                              IconButton(
+                                tooltip: _subtitles.isNotEmpty
+                                    ? 'Matikan Subtitle ($_subtitleFileName)'
+                                    : 'Muat Subtitle (.srt / .vtt)',
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                  _subtitles.isNotEmpty
+                                      ? Icons.closed_caption_rounded
+                                      : Icons.closed_caption_off_rounded,
+                                  color: _subtitles.isNotEmpty
+                                      ? AppColors.spotifyGreen
+                                      : Colors.white,
+                                  size: 21,
+                                ),
+                                onPressed: _pickSubtitleFile,
                               ),
                               IconButton(
                                 tooltip: 'Rasio Layar (Fit / Zoom)',

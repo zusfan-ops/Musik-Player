@@ -100,6 +100,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/store/boost-ad', [StoreApiController::class, 'submitBoostAd']);
         Route::get('/stores/{slug}/chat', [StoreApiController::class, 'getBuyerChat']);
         Route::post('/stores/{slug}/chat', [StoreApiController::class, 'sendBuyerChat']);
+        Route::post('/stores/{slug}/orders', [StoreApiController::class, 'placeBuyerOrder']);
         Route::get('/store/chats', [StoreApiController::class, 'ownerChatsIndex']);
         Route::post('/store/chats/{customerUserId}/reply', [StoreApiController::class, 'ownerReplyChat']);
     });

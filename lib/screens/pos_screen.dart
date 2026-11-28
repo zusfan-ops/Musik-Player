@@ -2275,6 +2275,130 @@ class _PosReportsTab extends StatefulWidget {
 class _PosReportsTabState extends State<_PosReportsTab> {
   String _range = 'Hari Ini';
 
+  Future<void> _openZReportDialog(
+    BuildContext context, {
+    required PosProvider pos,
+    required PosFinancialSummary summary,
+    required List<PosOrder> orders,
+  }) async {
+    double cashSales = 0;
+    double nonCashSales = 0;
+    for (final o in orders) {
+      if (o.paymentMethod.toLowerCase().contains('tunai')) {
+        cashSales += o.total;
+      } else {
+        nonCashSales += o.total;
+      }
+    }
+
+    final openingCtrl = TextEditingController(text: '0');
+    final actualCashCtrl = TextEditingController(
+      text: cashSales.toStringAsFixed(0),
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDState) {
+            final opening = double.tryParse(openingCtrl.text.trim()) ?? 0;
+            final actualCash = double.tryParse(actualCashCtrl.text.trim()) ?? 0;
+            final expectedCash = opening + cashSales - summary.totalExpenses;
+            final diff = actualCash - expectedCash;
+
+            return AlertDialog(
+              title: Text('Tutup Kasir (Z-Report) • $_range'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Toko: ${pos.profile.storeName}'),
+                    Text('Total Transaksi: ${summary.transactionCount}'),
+                    const Divider(),
+                    Text('Penjualan Tunai: ${PosFormat.rupiah(cashSales)}'),
+                    Text('Non-Tunai / QRIS: ${PosFormat.rupiah(nonCashSales)}'),
+                    Text('Total Pengeluaran: ${PosFormat.rupiah(summary.totalExpenses)}'),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: openingCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setDState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Modal Awal Laci (Rp)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: actualCashCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setDState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Uang Tunai Aktual di Laci (Rp)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Ekspektasi Kas Laci: ${PosFormat.rupiah(expectedCash)}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      'Selisih Kas: ${diff >= 0 ? '+' : ''}${PosFormat.rupiah(diff)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: diff.abs() < 1
+                            ? AppColors.spotifyGreen
+                            : AppColors.netflixRed,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () async {
+                    final report = [
+                      'Z-REPORT TUTUP KASIR (${pos.profile.storeName})',
+                      'Periode: $_range',
+                      'Transaksi: ${summary.transactionCount}',
+                      'Omzet Total: ${PosFormat.rupiah(summary.totalRevenue)}',
+                      'Tunai: ${PosFormat.rupiah(cashSales)}',
+                      'Non-Tunai/QRIS: ${PosFormat.rupiah(nonCashSales)}',
+                      'Pengeluaran: ${PosFormat.rupiah(summary.totalExpenses)}',
+                      'Modal Awal: ${PosFormat.rupiah(opening)}',
+                      'Ekspektasi Kas: ${PosFormat.rupiah(expectedCash)}',
+                      'Kas Aktual: ${PosFormat.rupiah(actualCash)}',
+                      'Selisih: ${PosFormat.rupiah(diff)}',
+                    ].join('\n');
+                    await Clipboard.setData(ClipboardData(text: report));
+                    if (!ctx.mounted) return;
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(
+                        content: Text('Ringkasan Z-Report disalin ke clipboard.'),
+                      ),
+                    );
+                  },
+                  child: const Text('Salin Laporan'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Tutup'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    openingCtrl.dispose();
+    actualCashCtrl.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final pos = context.watch<PosProvider>();
@@ -2313,6 +2437,21 @@ class _PosReportsTabState extends State<_PosReportsTab> {
                 ),
               ),
             ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.spotifyGreen,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => _openZReportDialog(
+                context,
+                pos: pos,
+                summary: summary,
+                orders: orders,
+              ),
+              icon: const Icon(Icons.point_of_sale_rounded, size: 17),
+              label: const Text('Tutup Kasir'),
+            ),
+            const SizedBox(width: 8),
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.darkNav,

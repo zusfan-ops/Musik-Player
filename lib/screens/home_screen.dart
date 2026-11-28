@@ -2978,7 +2978,7 @@ class _StoreDiscoveryAndAdsSectionState
           storeType: _filterType.isEmpty ? null : _filterType,
           onlyOpen: _onlyOpen,
         ),
-        BackendApiService.instance.fetchNativeAds(placement: 'home_feed'),
+        BackendApiService.instance.fetchNativeAds(placement: 'all'),
       ]);
       if (!mounted) return;
       setState(() {

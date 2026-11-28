@@ -8,6 +8,7 @@ use App\Models\AdEvent;
 use App\Models\Store;
 use App\Models\StoreBooking;
 use App\Models\StoreChatMessage;
+use App\Models\StoreCustomer;
 use App\Models\StoreFinanceEntry;
 use App\Models\StoreJukeboxRequest;
 use App\Models\StoreOrder;
@@ -104,7 +105,7 @@ class StoreApiController extends Controller
     public function ads(Request $request): JsonResponse
     {
         $placement = $request->query('placement', 'home_feed');
-        if (!in_array($placement, ['home_feed', 'store_feed'], true)) {
+        if (!in_array($placement, ['home_feed', 'store_feed', 'all'], true)) {
             $placement = 'home_feed';
         }
 
@@ -116,9 +117,12 @@ class StoreApiController extends Controller
         $installId = is_string($installId) && preg_match('/^[a-zA-Z0-9\-_]{1,64}$/', $installId) ? $installId : null;
         $userId = $request->user('sanctum')?->id;
 
-        $ads = AdCampaign::where('is_active', true)
-            ->where('approval_status', 'approved')
-            ->where('placement', $placement)
+        $adsQuery = AdCampaign::where('is_active', true)
+            ->where('approval_status', 'approved');
+        if ($placement !== 'all') {
+            $adsQuery->where('placement', $placement);
+        }
+        $ads = $adsQuery
             ->inRandomOrder()
             ->limit(5)
             ->get();
@@ -830,6 +834,159 @@ class StoreApiController extends Controller
                 'sender_type' => $msg->sender_type,
                 'body' => $msg->body,
                 'created_at' => $msg->created_at?->toIso8601String(),
+            ],
+        ], 201);
+    }
+
+    public function placeBuyerOrder(Request $request, string $slug): JsonResponse
+    {
+        $store = Store::publiclyVisible()
+            ->where('slug', strtolower(trim($slug)))
+            ->firstOrFail();
+
+        if (!$store->is_open) {
+            return response()->json([
+                'message' => 'Maaf, toko sedang tutup dan belum menerima pesanan.',
+            ], 422);
+        }
+
+        $data = $request->validate([
+            'items' => ['required', 'array', 'min:1', 'max:50'],
+            'items.*.product_id' => ['required', 'integer', 'min:1'],
+            'items.*.qty' => ['required', 'integer', 'min:1', 'max:100'],
+            'table_number' => ['nullable', 'string', 'max:20'],
+            'voucher_code' => ['nullable', 'string', 'max:40'],
+            'notes' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $user = $request->user();
+        $qtyByProduct = [];
+        foreach ($data['items'] as $item) {
+            $pid = (int) $item['product_id'];
+            $qtyByProduct[$pid] = min(100, ($qtyByProduct[$pid] ?? 0) + (int) $item['qty']);
+        }
+
+        $products = StoreProduct::where('store_id', $store->id)
+            ->where('is_active', true)
+            ->whereIn('id', array_keys($qtyByProduct))
+            ->get()
+            ->keyBy('id');
+
+        $orderItems = [];
+        $subtotalAll = 0.0;
+        foreach ($qtyByProduct as $pid => $qty) {
+            $product = $products->get($pid);
+            if (!$product) {
+                continue;
+            }
+            $subtotal = round((float) $product->price * $qty, 2);
+            $subtotalAll += $subtotal;
+            $orderItems[] = [
+                'product_id' => $product->id,
+                'client_uid' => $product->client_uid,
+                'name' => $product->name,
+                'price' => (float) $product->price,
+                'qty' => $qty,
+                'subtotal' => $subtotal,
+            ];
+        }
+
+        if (empty($orderItems)) {
+            return response()->json([
+                'message' => 'Produk yang dipilih tidak tersedia.',
+            ], 422);
+        }
+
+        $rawWa = (string) ($user->phone ?: $user->email ?: 'user-' . $user->id);
+        $cleanWa = preg_replace('/[^0-9+]/', '', $rawWa) ?: $rawWa;
+        $rawVoucher = strtoupper(trim((string) ($data['voucher_code'] ?? '')));
+
+        try {
+            $order = DB::transaction(function () use ($store, $user, $data, $cleanWa, $orderItems, $subtotalAll, $rawVoucher) {
+                $discountAmount = 0.0;
+                $appliedVoucher = null;
+
+                if ($rawVoucher !== '') {
+                    $voucher = StoreVoucher::where('store_id', $store->id)
+                        ->where('code', $rawVoucher)
+                        ->where('is_active', true)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (!$voucher) {
+                        throw new \RuntimeException('Kode voucher tidak ditemukan atau tidak aktif.');
+                    }
+                    if ($voucher->expires_at && $voucher->expires_at->isPast()) {
+                        throw new \RuntimeException('Kode voucher sudah kedaluwarsa.');
+                    }
+                    if ($voucher->max_uses !== null && $voucher->used_count >= $voucher->max_uses) {
+                        throw new \RuntimeException('Kuota kode voucher sudah habis.');
+                    }
+                    if ($subtotalAll < $voucher->min_order) {
+                        throw new \RuntimeException('Minimal order untuk voucher ini adalah Rp ' . number_format($voucher->min_order, 0, ',', '.'));
+                    }
+
+                    if ($voucher->discount_type === 'percent') {
+                        $discountAmount = round($subtotalAll * min(100, $voucher->discount_value) / 100, 2);
+                    } else {
+                        $discountAmount = min($subtotalAll, $voucher->discount_value);
+                    }
+                    $voucher->increment('used_count');
+                    $appliedVoucher = $voucher->code;
+                }
+
+                $finalTotal = max(0.0, round($subtotalAll - $discountAmount, 2));
+
+                $customer = StoreCustomer::where('store_id', $store->id)
+                    ->where('whatsapp', $cleanWa)
+                    ->first();
+
+                if ($customer) {
+                    $customer->update([
+                        'name' => $user->name,
+                        'orders_count' => $customer->orders_count + 1,
+                        'last_order_at' => now(),
+                    ]);
+                } else {
+                    $customer = StoreCustomer::create([
+                        'store_id' => $store->id,
+                        'name' => $user->name,
+                        'whatsapp' => $cleanWa,
+                        'orders_count' => 1,
+                        'last_order_at' => now(),
+                    ]);
+                }
+
+                return StoreOrder::create([
+                    'store_id' => $store->id,
+                    'store_customer_id' => $customer->id,
+                    'order_code' => 'ORD-' . strtoupper(Str::random(6)),
+                    'customer_name' => $user->name,
+                    'customer_whatsapp' => $cleanWa,
+                    'table_number' => isset($data['table_number']) && trim((string) $data['table_number']) !== ''
+                        ? trim((string) $data['table_number'])
+                        : null,
+                    'notes' => isset($data['notes']) ? trim((string) $data['notes']) ?: null : null,
+                    'items_json' => $orderItems,
+                    'total_amount' => $finalTotal,
+                    'discount_amount' => $discountAmount,
+                    'voucher_code' => $appliedVoucher,
+                    'status' => 'queued',
+                ]);
+            });
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'data' => [
+                'id' => $order->id,
+                'order_code' => $order->order_code,
+                'status' => $order->status,
+                'total_amount' => (float) $order->total_amount,
+                'discount_amount' => (float) $order->discount_amount,
+                'voucher_code' => $order->voucher_code,
+                'qris_image_url' => $store->qris_image_url,
             ],
         ], 201);
     }

@@ -41,6 +41,220 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
   bool _isLoggedIn = false;
   String _selectedCategory = 'Semua';
   String _query = '';
+  final Map<int, int> _cart = {};
+
+  int get _cartCount => _cart.values.fold(0, (sum, q) => sum + q);
+
+  double get _cartSubtotal {
+    var total = 0.0;
+    for (final p in _allProducts) {
+      final pid = (p['id'] as num?)?.toInt();
+      if (pid == null) continue;
+      final q = _cart[pid] ?? 0;
+      if (q > 0) {
+        total += ((p['price'] as num?)?.toDouble() ?? 0.0) * q;
+      }
+    }
+    return total;
+  }
+
+  void _updateCart(int productId, int delta) {
+    setState(() {
+      final next = (_cart[productId] ?? 0) + delta;
+      if (next <= 0) {
+        _cart.remove(productId);
+      } else {
+        _cart[productId] = next.clamp(1, 100);
+      }
+    });
+  }
+
+  Future<void> _openCheckoutSheet() async {
+    if (_cart.isEmpty) return;
+    if (!_isLoggedIn) {
+      await showCloudAuthDialog(context);
+      if (!mounted) return;
+      final acc = await _api.getAccountState();
+      if (!mounted) return;
+      setState(() => _isLoggedIn = acc.isLoggedIn);
+      if (!acc.isLoggedIn) return;
+    }
+
+    final slug = _store['slug']?.toString() ?? '';
+    if (slug.isEmpty) return;
+
+    final tableCtrl = TextEditingController();
+    final voucherCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+    var submitting = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.card(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                18,
+                16,
+                18,
+                MediaQuery.of(ctx).viewInsets.bottom + 20,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Checkout Pesanan ($_cartCount item)',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.text(ctx),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Subtotal: Rp ${_cartSubtotal.toStringAsFixed(0)}',
+                    style: const TextStyle(
+                      color: Color(0xFF22C55E),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: tableCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nomor Meja (Opsional)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: voucherCtrl,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(
+                      labelText: 'Kode Voucher (Opsional)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: notesCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan untuk Kasir (Opsional)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.spotifyGreen,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    onPressed: submitting
+                        ? null
+                        : () async {
+                            setModalState(() => submitting = true);
+                            final items = _cart.entries
+                                .map((e) => {
+                                      'product_id': e.key,
+                                      'qty': e.value,
+                                    })
+                                .toList();
+                            final res = await _api.placeBuyerStoreOrder(
+                              slug,
+                              items: items,
+                              tableNumber: tableCtrl.text,
+                              voucherCode: voucherCtrl.text,
+                              notes: notesCtrl.text,
+                            );
+                            if (!ctx.mounted) return;
+                            setModalState(() => submitting = false);
+                            if (res.error != null || res.order == null) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    res.error ?? 'Gagal mengirim pesanan.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
+                            Navigator.pop(ctx);
+                            if (!mounted) return;
+                            setState(() => _cart.clear());
+                            final ord = res.order!;
+                            await showDialog<void>(
+                              context: context,
+                              builder: (dCtx) => AlertDialog(
+                                title: const Text('Pesanan Masuk Antrean POS!'),
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Kode Order: ${ord['order_code'] ?? '-'}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Total Bayar: Rp ${ord['total_amount'] ?? 0}',
+                                    ),
+                                    if (ord['qris_image_url'] != null &&
+                                        ord['qris_image_url']
+                                            .toString()
+                                            .isNotEmpty) ...[
+                                      const SizedBox(height: 10),
+                                      const Text('Scan QRIS Toko untuk bayar:'),
+                                      const SizedBox(height: 6),
+                                      Center(
+                                        child: Image.network(
+                                          ord['qris_image_url'].toString(),
+                                          height: 180,
+                                          fit: BoxFit.contain,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(dCtx),
+                                    child: const Text('Tutup'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                    icon: const Icon(Icons.shopping_bag_rounded),
+                    label: Text(
+                      submitting ? 'Mengirim...' : 'Kirim Pesanan ke Kasir',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+    tableCtrl.dispose();
+    voucherCtrl.dispose();
+    notesCtrl.dispose();
+  }
 
   @override
   void initState() {
@@ -618,35 +832,116 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 8),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: OutlinedButton.icon(
-                                    onPressed: () {
-                                      final pid = (p['id'] as num?)?.toInt();
-                                      if (slug.isNotEmpty && pid != null) {
-                                        unawaited(
-                                          _api.trackStoreView(
-                                            slug,
-                                            productId: pid,
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 8,
                                           ),
-                                        );
-                                      }
-                                      unawaited(
-                                        _openBuyerChat(
-                                          prefillMessage:
-                                              'Halo, apakah produk "${p['name']}" (Rp ${p['price']}) masih tersedia?',
                                         ),
-                                      );
-                                    },
-                                    icon: const Icon(
-                                      Icons.chat_bubble_outline_rounded,
-                                      size: 14,
+                                        onPressed: () {
+                                          final pid = (p['id'] as num?)?.toInt();
+                                          if (slug.isNotEmpty && pid != null) {
+                                            unawaited(
+                                              _api.trackStoreView(
+                                                slug,
+                                                productId: pid,
+                                              ),
+                                            );
+                                          }
+                                          unawaited(
+                                            _openBuyerChat(
+                                              prefillMessage:
+                                                  'Halo, apakah produk "${p['name']}" (Rp ${p['price']}) masih tersedia?',
+                                            ),
+                                          );
+                                        },
+                                        child: const Text(
+                                          'Tanya',
+                                          style: TextStyle(fontSize: 11.5),
+                                        ),
+                                      ),
                                     ),
-                                    label: const Text(
-                                      'Tanya Produk',
-                                      style: TextStyle(fontSize: 12),
-                                    ),
-                                  ),
+                                    if ((p['id'] as num?) != null &&
+                                        _store['is_open'] != false) ...[
+                                      const SizedBox(width: 6),
+                                      Builder(
+                                        builder: (_) {
+                                          final pid = (p['id'] as num).toInt();
+                                          final qty = _cart[pid] ?? 0;
+                                          if (qty <= 0) {
+                                            return Expanded(
+                                              child: FilledButton(
+                                                style: FilledButton.styleFrom(
+                                                  backgroundColor:
+                                                      AppColors.spotifyGreen,
+                                                  foregroundColor: Colors.white,
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 8,
+                                                  ),
+                                                ),
+                                                onPressed: () =>
+                                                    _updateCart(pid, 1),
+                                                child: const Text(
+                                                  '+ Beli',
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                          return Container(
+                                            decoration: BoxDecoration(
+                                              color: AppColors.spotifyGreen
+                                                  .withValues(alpha: 0.16),
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                IconButton(
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  iconSize: 16,
+                                                  onPressed: () =>
+                                                      _updateCart(pid, -1),
+                                                  icon: const Icon(
+                                                    Icons.remove_rounded,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  '$qty',
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    color: textColor,
+                                                    fontSize: 12,
+                                                  ),
+                                                ),
+                                                IconButton(
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  iconSize: 16,
+                                                  onPressed: () =>
+                                                      _updateCart(pid, 1),
+                                                  icon: const Icon(
+                                                    Icons.add_rounded,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ],
                             ),
@@ -659,6 +954,66 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
           ],
         ),
       ),
+      bottomNavigationBar: _cart.isEmpty
+          ? null
+          : SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  border: Border(
+                    top: BorderSide(
+                      color: AppColors.isDark(context)
+                          ? Colors.white.withValues(alpha: 0.10)
+                          : Colors.black.withValues(alpha: 0.08),
+                    ),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Keranjang ($_cartCount item)',
+                            style: TextStyle(
+                              color: subtextColor,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                          Text(
+                            'Rp ${_cartSubtotal.toStringAsFixed(0)}',
+                            style: const TextStyle(
+                              color: Color(0xFF22C55E),
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.spotifyGreen,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 12,
+                        ),
+                      ),
+                      onPressed: _openCheckoutSheet,
+                      icon: const Icon(Icons.shopping_cart_checkout_rounded),
+                      label: const Text(
+                        'Checkout',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
     );
   }
 }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AdCampaign;
 use App\Models\Announcement;
 use App\Models\M3uSource;
 use App\Models\User;
@@ -117,5 +118,22 @@ class MobilePwaTest extends TestCase
         $this->assertStringContainsString('<strong>Halo</strong>', $ann->body);
         $this->assertStringContainsString('<ul><li>Baru</li></ul>', $ann->body);
         $this->assertStringNotContainsString('<script>', $ann->body);
+    }
+
+    public function test_ads_all_placement_returns_both_home_and_store_feed_ads(): void
+    {
+        AdCampaign::create([
+            'title' => 'Yuk buka toko',
+            'media_type' => 'image',
+            'media_url' => 'https://mediacenter.ordr.my.id/uploads/ads/sample.png',
+            'placement' => 'store_feed',
+            'is_active' => true,
+            'approval_status' => 'approved',
+        ]);
+
+        $this->getJson('/api/v1/ads?placement=all')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.title', 'Yuk buka toko');
     }
 }

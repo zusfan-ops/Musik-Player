@@ -921,13 +921,71 @@
                 }
 
                 const prods = Array.isArray(store.products) ? store.products : [];
+                const cart = {};
+                const cartBar = el('div', { class: 'card', style: 'display:none; background:rgba(29,185,84,0.14); border-color:rgba(29,185,84,0.4);' });
+                const cartInfo = el('div', { class: 'shortcut-title' }, '');
+                const checkoutStatus = el('div', { class: 'muted', style: 'margin-top:4px;' }, '');
+                const tableInp = el('input', { class: 'input', type: 'text', placeholder: 'No. Meja (opsional)', style: 'margin-top:8px;' });
+                const checkoutBtn = el('button', {
+                    class: 'btn btn-green', type: 'button',
+                    onClick: async () => {
+                        if (!state.token) {
+                            closeModal();
+                            switchTab('account');
+                            return;
+                        }
+                        const items = Object.entries(cart).filter(([, q]) => q > 0).map(([pid, qty]) => ({ product_id: Number(pid), qty }));
+                        if (!items.length) return;
+                        checkoutBtn.disabled = true;
+                        checkoutStatus.textContent = 'Mengirim pesanan ke kasir...';
+                        const res = await api('/stores/' + encodeURIComponent(store.slug) + '/orders', {
+                            method: 'POST',
+                            body: JSON.stringify({ items, table_number: tableInp.value.trim() || null })
+                        });
+                        checkoutBtn.disabled = false;
+                        if (res.ok && res.data.data) {
+                            Object.keys(cart).forEach((k) => delete cart[k]);
+                            refreshCart();
+                            checkoutStatus.textContent = 'Pesanan #' + res.data.data.order_code + ' masuk antrean POS! Total: Rp ' + res.data.data.total_amount;
+                        } else {
+                            checkoutStatus.textContent = res.data.message || 'Gagal mengirim pesanan.';
+                        }
+                    }
+                }, 'Checkout ke Kasir');
+                cartBar.append(cartInfo, tableInp, checkoutBtn, checkoutStatus);
+
+                function refreshCart() {
+                    let count = 0, total = 0;
+                    prods.forEach((p) => {
+                        const q = cart[p.id] || 0;
+                        if (q > 0) { count += q; total += (Number(p.price) || 0) * q; }
+                    });
+                    if (count > 0) {
+                        cartBar.style.display = 'block';
+                        cartInfo.textContent = 'Keranjang: ' + count + ' item • Rp ' + total;
+                    } else {
+                        cartBar.style.display = 'none';
+                    }
+                }
+
                 sheet.appendChild(el('div', { class: 'section-title' }, 'Daftar Produk (' + prods.length + ')'));
                 prods.forEach((p) => {
                     const row = el('div', { class: 'card', style: 'padding:10px; margin-bottom:8px;' });
-                    row.appendChild(el('div', { class: 'shortcut-title' }, p.name || 'Produk'));
-                    row.appendChild(el('div', { class: 'muted' }, 'Rp ' + (p.price || 0)));
+                    const rTop = el('div', { class: 'row', style: 'justify-content:space-between;' });
+                    const info = el('div');
+                    info.appendChild(el('div', { class: 'shortcut-title' }, p.name || 'Produk'));
+                    info.appendChild(el('div', { class: 'muted' }, 'Rp ' + (p.price || 0)));
+                    rTop.appendChild(info);
+                    if (p.id && store.is_open) {
+                        rTop.appendChild(el('button', {
+                            class: 'btn btn-green', type: 'button', style: 'padding:6px 10px; font-size:12px;',
+                            onClick: () => { cart[p.id] = (cart[p.id] || 0) + 1; refreshCart(); }
+                        }, '+ Keranjang'));
+                    }
+                    row.appendChild(rTop);
                     sheet.appendChild(row);
                 });
+                sheet.appendChild(cartBar);
 
                 sheet.appendChild(el('div', { class: 'section-title' }, 'Chat Pemilik Toko'));
                 if (!state.token) {

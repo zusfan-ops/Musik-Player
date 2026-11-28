@@ -1516,4 +1516,55 @@ class BackendApiService {
       return 'Gagal menghubungi server: $e';
     }
   }
+
+  Future<({Map<String, dynamic>? order, String? error})> placeBuyerStoreOrder(
+    String slug, {
+    required List<Map<String, int>> items,
+    String? tableNumber,
+    String? voucherCode,
+    String? notes,
+  }) async {
+    final token = await getToken();
+    if (token == null || token.isEmpty) {
+      return (
+        order: null,
+        error: 'Silakan login terlebih dahulu untuk mengirim pesanan.',
+      );
+    }
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/stores/${Uri.encodeComponent(slug)}/orders'),
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'items': items,
+              if (tableNumber != null && tableNumber.trim().isNotEmpty)
+                'table_number': tableNumber.trim(),
+              if (voucherCode != null && voucherCode.trim().isNotEmpty)
+                'voucher_code': voucherCode.trim(),
+              if (notes != null && notes.trim().isNotEmpty)
+                'notes': notes.trim(),
+            }),
+          )
+          .timeout(_timeout);
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return (
+          order: decoded['data'] as Map<String, dynamic>?,
+          error: null,
+        );
+      }
+      return (
+        order: null,
+        error: decoded['message'] as String? ?? 'Gagal mengirim pesanan.',
+      );
+    } catch (e) {
+      return (order: null, error: 'Gagal menghubungi server: $e');
+    }
+  }
 }
