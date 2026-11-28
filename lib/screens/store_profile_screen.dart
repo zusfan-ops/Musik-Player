@@ -72,12 +72,12 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
   Future<void> _openCheckoutSheet() async {
     if (_cart.isEmpty) return;
     if (!_isLoggedIn) {
-      await showCloudAuthDialog(context);
+      final loggedIn = await showCloudAuthDialog(context);
       if (!mounted) return;
       final acc = await _api.getAccountState();
       if (!mounted) return;
       setState(() => _isLoggedIn = acc.isLoggedIn);
-      if (!acc.isLoggedIn) return;
+      if (!loggedIn && !acc.isLoggedIn) return;
     }
 
     final slug = _store['slug']?.toString() ?? '';
@@ -110,7 +110,7 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Checkout Pesanan ($_cartCount item)',
+                    'Checkout Pesanan (${_cartCount} item)',
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w900,
@@ -181,7 +181,7 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                             if (!ctx.mounted) return;
                             setModalState(() => submitting = false);
                             if (res.error != null || res.order == null) {
-                              ScaffoldMessenger.of(ctx).showSnackBar(
+                              ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(
                                     res.error ?? 'Gagal mengirim pesanan.',
