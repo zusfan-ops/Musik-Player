@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../services/update_checker_service.dart';
 import '../theme/app_theme.dart';
+import 'rich_content_view.dart';
 
 class UpdateDialog extends StatefulWidget {
   final AppRelease release;
@@ -295,9 +296,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: SingleChildScrollView(
-                    child: Text(
-                      rel.notes!,
-                      style: const TextStyle(
+                    child: RichContentView(
+                      content: rel.notes!,
+                      baseStyle: const TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 12.5,
                         height: 1.45,

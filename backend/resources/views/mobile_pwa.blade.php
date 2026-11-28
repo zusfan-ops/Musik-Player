@@ -419,6 +419,53 @@
             else if (state.tab === 'account') renderAccount(root);
         }
 
+        function renderRichContent(container, raw) {
+            const src = String(raw || '').trim();
+            if (!src) return;
+            const looksHtml = /<(p|br|b|strong|i|em|u|s|ul|ol|li|h[1-4]|blockquote|code|pre|a)\b/i.test(src);
+            if (!looksHtml) {
+                src.split(/\r?\n/).forEach((line) => {
+                    const t = line.trim();
+                    if (!t) return;
+                    const p = document.createElement('p');
+                    p.style.margin = '4px 0';
+                    p.textContent = t.replace(/^#{1,4}\s+/, '').replace(/\*\*|__|\*|_|~~|`/g, '');
+                    container.appendChild(p);
+                });
+                return;
+            }
+            const allowed = new Set(['P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'BLOCKQUOTE', 'CODE', 'PRE', 'A']);
+            const doc = new DOMParser().parseFromString(src, 'text/html');
+            function walk(node, target) {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    target.appendChild(document.createTextNode(node.textContent));
+                    return;
+                }
+                if (node.nodeType !== Node.ELEMENT_NODE) return;
+                const tag = node.tagName.toUpperCase();
+                if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME') return;
+                if (!allowed.has(tag)) {
+                    node.childNodes.forEach((c) => walk(c, target));
+                    return;
+                }
+                const cleanEl = document.createElement(tag.toLowerCase());
+                if (tag === 'UL' || tag === 'OL') cleanEl.style.paddingLeft = '18px';
+                if (tag === 'P') cleanEl.style.margin = '4px 0';
+                if (tag === 'A') {
+                    const href = (node.getAttribute('href') || '').trim();
+                    if (/^https?:\/\//i.test(href)) {
+                        cleanEl.setAttribute('href', href);
+                        cleanEl.setAttribute('target', '_blank');
+                        cleanEl.setAttribute('rel', 'noopener noreferrer');
+                        cleanEl.style.color = '#38BDF8';
+                    }
+                }
+                node.childNodes.forEach((c) => walk(c, cleanEl));
+                target.appendChild(cleanEl);
+            }
+            doc.body.childNodes.forEach((c) => walk(c, container));
+        }
+
         function renderHome(root) {
             const hero = el('div', { class: 'card' });
             hero.appendChild(el('div', { class: 'shortcut-title' }, state.user ? 'Halo, ' + state.user.name : 'Selamat Datang di MediaCenter Mobile'));
@@ -449,7 +496,9 @@
                 state.announcements.slice(0, 3).forEach((a) => {
                     const c = el('div', { class: 'card' });
                     c.appendChild(el('div', { class: 'shortcut-title' }, a.title || 'Info'));
-                    c.appendChild(el('div', { class: 'muted', style: 'margin-top:4px;' }, a.body || ''));
+                    const bodyBox = el('div', { class: 'muted', style: 'margin-top:4px; line-height:1.45;' });
+                    renderRichContent(bodyBox, a.body || '');
+                    c.appendChild(bodyBox);
                     root.appendChild(c);
                 });
             }

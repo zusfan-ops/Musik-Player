@@ -13,6 +13,7 @@ import '../services/update_checker_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_guide_and_support_sheet.dart';
 import '../widgets/backend_cloud_section.dart';
+import '../widgets/rich_content_view.dart';
 import '../widgets/store_management_sheets.dart';
 import '../widgets/track_tile.dart';
 import '../widgets/user_avatar_widget.dart';
@@ -226,8 +227,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       subtitle: Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(a.body),
+                        padding: const EdgeInsets.only(top: 6),
+                        child: RichContentView(
+                          content: a.body,
+                          baseStyle: TextStyle(
+                            color: AppColors.subtext(ctx),
+                            fontSize: 13,
+                            height: 1.45,
+                          ),
+                        ),
                       ),
                       trailing: Chip(
                         label: Text(
@@ -591,7 +599,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               if (_announcements.first.body.isNotEmpty)
                                 Text(
-                                  _announcements.first.body,
+                                  RichContentView.toPlainSummary(
+                                    _announcements.first.body,
+                                  ),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(fontSize: 12),

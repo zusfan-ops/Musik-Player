@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Panel — MediaCenter</title>
+    <link href="https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.snow.css" rel="stylesheet">
     <style>
         :root {
             --bg: #090b10;
@@ -543,13 +544,14 @@
         <section id="panel-announcements" class="panel">
             <div class="card">
                 <h2>Pengumuman &amp; Konten Jarak Jauh</h2>
-                <form method="POST" action="{{ route('admin.announcements.store') }}">
+                <form id="announcement-form" method="POST" action="{{ route('admin.announcements.store') }}">
                     @csrf
                     <div class="form-row">
                         <input name="title" placeholder="Judul pengumuman" required>
                         <select name="type"><option value="info">info</option><option value="maintenance">maintenance</option><option value="feature">feature</option><option value="warning">warning</option></select>
                     </div>
-                    <textarea name="body" rows="2" placeholder="Isi pengumuman" required></textarea>
+                    <input type="hidden" name="body" id="announcement-body-input">
+                    <div id="announcement-editor" class="wysiwyg-editor" style="min-height:130px;margin-bottom:10px;"></div>
                     <button class="btn" type="submit">Tambah Pengumuman</button>
                 </form>
             </div>
@@ -576,7 +578,7 @@
         <section id="panel-releases" class="panel">
             <div class="card">
                 <h2>Metadata Rilis Aplikasi</h2>
-                <form method="POST" action="{{ route('admin.releases.store') }}">
+                <form id="release-form" method="POST" action="{{ route('admin.releases.store') }}">
                     @csrf
                     <div class="form-row">
                         <input name="version" placeholder="Versi (mis. 1.12.2)" required>
@@ -585,7 +587,8 @@
                         <input name="abi" value="arm64-v8a" required>
                     </div>
                     <input name="download_url" placeholder="https://..." required>
-                    <textarea name="release_notes" rows="2" placeholder="Catatan rilis"></textarea>
+                    <input type="hidden" name="release_notes" id="release-notes-input">
+                    <div id="release-notes-editor" class="wysiwyg-editor" style="min-height:130px;margin-bottom:10px;"></div>
                     <button class="btn" type="submit">Simpan Rilis</button>
                 </form>
             </div>
@@ -948,6 +951,74 @@
                 };
                 srcSel.addEventListener('change', toggleInputs);
                 toggleInputs();
+            }
+        })();
+    </script>
+    <style>
+        .ql-toolbar.ql-snow {
+            background: var(--surface-2);
+            border-color: var(--border) !important;
+            border-radius: 8px 8px 0 0;
+        }
+        .ql-container.ql-snow {
+            background: var(--surface);
+            color: var(--text);
+            border-color: var(--border) !important;
+            border-radius: 0 0 8px 8px;
+            font-size: 14px;
+        }
+        .ql-snow .ql-stroke { stroke: var(--text); }
+        .ql-snow .ql-fill { fill: var(--text); }
+        .ql-snow .ql-picker { color: var(--text); }
+        .ql-snow .ql-picker-options { background: var(--surface-2); border-color: var(--border); }
+        .ql-editor.ql-blank::before { color: var(--muted); }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.min.js"></script>
+    <script>
+        (function () {
+            if (typeof Quill === 'undefined') return;
+            const toolbar = [
+                [{ header: [1, 2, 3, false] }],
+                ['bold', 'italic', 'underline', 'strike'],
+                [{ list: 'ordered' }, { list: 'bullet' }],
+                ['blockquote', 'code-block', 'link'],
+                ['clean']
+            ];
+
+            const annEl = document.getElementById('announcement-editor');
+            const annInput = document.getElementById('announcement-body-input');
+            const annForm = document.getElementById('announcement-form');
+            if (annEl && annInput && annForm) {
+                const annQuill = new Quill(annEl, {
+                    theme: 'snow',
+                    placeholder: 'Tulis isi pengumuman (mendukung heading, tebal, miring, list, tautan)...',
+                    modules: { toolbar }
+                });
+                annForm.addEventListener('submit', function (e) {
+                    const html = annQuill.root.innerHTML.trim();
+                    const plain = annQuill.getText().trim();
+                    if (!plain) {
+                        e.preventDefault();
+                        alert('Isi pengumuman wajib diisi.');
+                        return;
+                    }
+                    annInput.value = html;
+                });
+            }
+
+            const relEl = document.getElementById('release-notes-editor');
+            const relInput = document.getElementById('release-notes-input');
+            const relForm = document.getElementById('release-form');
+            if (relEl && relInput && relForm) {
+                const relQuill = new Quill(relEl, {
+                    theme: 'snow',
+                    placeholder: 'Tulis catatan rilis / changelog...',
+                    modules: { toolbar }
+                });
+                relForm.addEventListener('submit', function () {
+                    const plain = relQuill.getText().trim();
+                    relInput.value = plain ? relQuill.root.innerHTML.trim() : '';
+                });
             }
         })();
     </script>

@@ -307,15 +307,21 @@ class AdminController extends Controller
     {
         $data = $request->validate([
             'title' => ['required', 'string', 'max:160'],
-            'body' => ['required', 'string', 'max:2000'],
+            'body' => ['required', 'string', 'max:8000'],
             'type' => ['required', 'in:info,maintenance,feature,warning'],
             'action_label' => ['nullable', 'string', 'max:60'],
             'action_url' => ['nullable', 'url:http,https', 'max:512'],
             'sort_order' => ['nullable', 'integer'],
         ]);
 
+        $cleanBody = $this->sanitizeRichHtml($data['body']);
+        if (trim(strip_tags($cleanBody)) === '') {
+            return back()->withErrors(['body' => 'Isi pengumuman tidak boleh kosong.']);
+        }
+
         $ann = Announcement::create([
             ...$data,
+            'body' => $cleanBody,
             'is_active' => true,
             'sort_order' => $data['sort_order'] ?? 0,
             'created_by' => $request->user()->id,
@@ -352,8 +358,12 @@ class AdminController extends Controller
             'size_bytes' => ['nullable', 'integer', 'min:0'],
             'min_supported_version' => ['nullable', 'string', 'max:32'],
             'enforce_min_version' => ['sometimes', 'boolean'],
-            'release_notes' => ['nullable', 'string', 'max:4000'],
+            'release_notes' => ['nullable', 'string', 'max:8000'],
         ]);
+
+        if (!empty($data['release_notes'])) {
+            $data['release_notes'] = $this->sanitizeRichHtml($data['release_notes']);
+        }
 
         $rel = AppRelease::create([
             ...$data,
@@ -367,6 +377,20 @@ class AdminController extends Controller
             'platform' => $rel->platform,
         ]);
         return back()->with('status', 'Metadata rilis ditambahkan.');
+    }
+
+    private function sanitizeRichHtml(string $raw): string
+    {
+        $clean = preg_replace('/<(script|style|iframe|object|embed)\b[^>]*>[\s\S]*?<\/\1>/i', '', $raw) ?? $raw;
+        $clean = strip_tags(
+            $clean,
+            '<p><br><b><strong><i><em><u><s><ul><ol><li><h1><h2><h3><h4><blockquote><code><pre><a>'
+        );
+        // Strip inline event handlers and unsafe href schemes
+        $clean = preg_replace('/\son[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $clean) ?? $clean;
+        $clean = preg_replace('/href\s*=\s*("|\')\s*(?!https?:\/\/)[^"\']*\1/i', 'href="#"', $clean) ?? $clean;
+
+        return trim($clean);
     }
 
     public function storeM3uSource(Request $request): RedirectResponse

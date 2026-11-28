@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Announcement;
 use App\Models\M3uSource;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -86,5 +88,34 @@ class MobilePwaTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.title', 'Channel Satu')
             ->assertJsonPath('data.0.group', 'News');
+    }
+
+    public function test_admin_wysiwyg_sanitizes_script_and_preserves_rich_html(): void
+    {
+        $admin = User::factory()->create([
+            'role' => User::ROLE_SUPER_ADMIN,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->get('/admin')
+            ->assertOk()
+            ->assertSee('announcement-editor')
+            ->assertSee('release-notes-editor')
+            ->assertSee('quill');
+
+        $this->actingAs($admin)
+            ->post(route('admin.announcements.store'), [
+                'title' => 'Pengumuman Kaya',
+                'type' => 'feature',
+                'body' => '<p><strong>Halo</strong> <em>User</em>!</p><script>alert(1)</script><ul><li>Baru</li></ul>',
+            ])
+            ->assertRedirect();
+
+        $ann = Announcement::first();
+        $this->assertNotNull($ann);
+        $this->assertStringContainsString('<strong>Halo</strong>', $ann->body);
+        $this->assertStringContainsString('<ul><li>Baru</li></ul>', $ann->body);
+        $this->assertStringNotContainsString('<script>', $ann->body);
     }
 }
