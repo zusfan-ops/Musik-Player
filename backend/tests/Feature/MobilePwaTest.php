@@ -24,13 +24,13 @@ class MobilePwaTest extends TestCase
             ->assertSee('YouTube');
     }
 
-    public function test_landing_page_has_mobile_pwa_button(): void
+    public function test_landing_page_does_not_show_mobile_pwa_button(): void
     {
         $response = $this->get('/');
 
         $response->assertOk()
-            ->assertSee('/mobile')
-            ->assertSee('Buka Versi Mobile (PWA)');
+            ->assertDontSee('Buka Versi Mobile (PWA)')
+            ->assertDontSee('Versi Mobile (PWA)');
     }
 
     public function test_pwa_jellyfin_movies_and_id_validation(): void

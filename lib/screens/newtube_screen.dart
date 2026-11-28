@@ -173,10 +173,13 @@ class _NewTubeScreenState extends State<NewTubeScreen>
     try {
       if (!asVideo && !queueOnly) {
         final music = context.read<MusicProvider>();
-        final idx = itemIndex ?? _results.indexOf(item);
+        final sourceList = overrideSourceList ?? _results;
+        final foundIdx = sourceList.indexWhere((r) => r.videoId == item.videoId);
+        final effectiveList = foundIdx >= 0 ? sourceList : <NewTubeItem>[item];
+        final effectiveIdx = foundIdx >= 0 ? foundIdx : 0;
         final ok = await music.playNewTubePlaylist(
-          _results.isNotEmpty ? _results : [item],
-          initialIndex: idx >= 0 ? idx : 0,
+          effectiveList,
+          initialIndex: effectiveIdx,
         );
         if (!mounted) return;
         if (!ok) {
@@ -252,7 +255,8 @@ class _NewTubeScreenState extends State<NewTubeScreen>
       }
 
       final sourceList = overrideSourceList ?? _results;
-      final videoTracks = sourceList.isEmpty
+      final foundIdx = sourceList.indexWhere((r) => r.videoId == item.videoId);
+      final videoTracks = foundIdx < 0
           ? <TrackItem>[track]
           : sourceList
               .map(
@@ -265,11 +269,7 @@ class _NewTubeScreenState extends State<NewTubeScreen>
                       ),
               )
               .toList();
-      final targetIdx = sourceList.isEmpty
-          ? 0
-          : sourceList
-              .indexWhere((r) => r.videoId == item.videoId)
-              .clamp(0, videoTracks.length - 1);
+      final targetIdx = foundIdx < 0 ? 0 : foundIdx;
 
       await M3uPlaybackLauncher.playItemList(
         context,
@@ -909,6 +909,7 @@ class _NewTubeScreenState extends State<NewTubeScreen>
                                     child: _buildVideoCard(
                                       _similarVideos[i],
                                       i,
+                                      sourceList: _similarVideos,
                                     ),
                                   ),
                               ],
@@ -1009,7 +1010,11 @@ class _NewTubeScreenState extends State<NewTubeScreen>
     );
   }
 
-  Widget _buildVideoCard(NewTubeItem item, int index) {
+  Widget _buildVideoCard(
+    NewTubeItem item,
+    int index, {
+    List<NewTubeItem>? sourceList,
+  }) {
     final isLoadingThis = _loadingItemId == item.videoId;
     final authorInitial = item.author.trim().isNotEmpty
         ? item.author.trim()[0].toUpperCase()
@@ -1020,6 +1025,7 @@ class _NewTubeScreenState extends State<NewTubeScreen>
         item,
         asVideo: _defaultVideoMode,
         itemIndex: index,
+        overrideSourceList: sourceList,
       ),
       child: Container(
         decoration: BoxDecoration(
@@ -1153,13 +1159,19 @@ class _NewTubeScreenState extends State<NewTubeScreen>
                             item,
                             asVideo: false,
                             itemIndex: index,
+                            overrideSourceList: sourceList,
                           ),
                         ),
                         _NewTubeChipBtn(
                           icon: Icons.ondemand_video_rounded,
                           label: 'Video',
                           color: AppColors.netflixRed,
-                          onTap: () => _playItem(item, asVideo: true),
+                          onTap: () => _playItem(
+                            item,
+                            asVideo: true,
+                            itemIndex: index,
+                            overrideSourceList: sourceList,
+                          ),
                         ),
                         _NewTubeChipBtn(
                           icon: Icons.playlist_add_rounded,

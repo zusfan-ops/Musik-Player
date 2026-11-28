@@ -532,7 +532,6 @@
                 <a href="#fitur">Kemampuan</a>
                 <a href="#ekosistem-toko">Toko &amp; POS</a>
                 <a href="#panduan">Panduan</a>
-                <a href="{{ route('mobile.pwa') }}">Versi Mobile (PWA)</a>
                 <a href="{{ $githubReleasesUrl }}" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
             </nav>
 
@@ -578,9 +577,6 @@
                     <div class="hero-actions">
                         <a id="smart-hero-cta" href="{{ $primaryWin['url'] }}" class="btn-primary" rel="noopener noreferrer">
                             <span id="smart-hero-label">Unduh MediaCenter {{ $release['tag'] }}</span>
-                        </a>
-                        <a href="{{ route('mobile.pwa') }}" class="btn-secondary" style="border-color: #22c55e; color: #4ade80;">
-                            <span>Buka Versi Mobile (PWA)</span>
                         </a>
                         <a href="{{ $release['html_url'] }}" target="_blank" rel="noopener noreferrer" class="btn-secondary">
                             <span>Pilih Varian Lainnya</span>
