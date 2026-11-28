@@ -8,6 +8,7 @@ import '../models/music_models.dart';
 import '../providers/music_provider.dart';
 import '../providers/profile_jellyfin_provider.dart';
 import '../services/backend_api_service.dart';
+import '../services/classic_movies_service.dart';
 import '../services/update_checker_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_guide_and_support_sheet.dart';
@@ -15,6 +16,7 @@ import '../widgets/backend_cloud_section.dart';
 import '../widgets/store_management_sheets.dart';
 import '../widgets/track_tile.dart';
 import '../widgets/user_avatar_widget.dart';
+import 'classic_movies_screen.dart';
 import 'directories_screen.dart';
 import 'jellyfin_movies_screen.dart';
 import 'keuangan_screen.dart';
@@ -22,6 +24,7 @@ import 'library_search_screen.dart';
 import 'm3u_video_player_screen.dart';
 import 'playlists_screen.dart';
 import 'pos_screen.dart';
+import 'store_profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final ValueChanged<int> onNavigateTab;
@@ -42,11 +45,13 @@ class _HomeScreenState extends State<HomeScreen> {
   List<BackendAnnouncement> _announcements = const [];
   bool _announcementBannerDismissed = false;
   String? _cloudUserName;
+  String _classicCardSlot = ClassicMoviesService.slotReplacePlaylistTv;
   Timer? _msgPollTimer;
 
   @override
   void initState() {
     super.initState();
+    unawaited(_loadClassicCardSlot());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         unawaited(_refreshHeaderState(notifyNew: true));
@@ -62,6 +67,12 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _msgPollTimer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadClassicCardSlot() async {
+    final slot = await ClassicMoviesService.getHomeCardSlot();
+    if (!mounted) return;
+    setState(() => _classicCardSlot = slot);
   }
 
   Future<void> _refreshHeaderState({bool notifyNew = false}) async {
@@ -647,6 +658,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           directories: directories,
                           playlists: playlists,
                           onNavigateTab: widget.onNavigateTab,
+                          classicCardSlot: _classicCardSlot,
+                          onClassicCardSlotChanged: _loadClassicCardSlot,
                         ),
                         if (_selectedChip == 'Semua' ||
                             _selectedChip == 'Direktori' ||
@@ -678,6 +691,8 @@ class _HomeScreenState extends State<HomeScreen> {
               directories: directories,
               playlists: playlists,
               onNavigateTab: widget.onNavigateTab,
+              classicCardSlot: _classicCardSlot,
+              onClassicCardSlotChanged: _loadClassicCardSlot,
             ),
           ),
 
@@ -1442,11 +1457,15 @@ class _SpotifyQuickGrid extends StatelessWidget {
   final List<MusicDirectoryGroup> directories;
   final List<M3uPlaylist> playlists;
   final ValueChanged<int> onNavigateTab;
+  final String classicCardSlot;
+  final VoidCallback onClassicCardSlotChanged;
 
   const _SpotifyQuickGrid({
     required this.directories,
     required this.playlists,
     required this.onNavigateTab,
+    required this.classicCardSlot,
+    required this.onClassicCardSlotChanged,
   });
 
   @override
@@ -1510,20 +1529,46 @@ class _SpotifyQuickGrid extends StatelessWidget {
         accent: AppColors.neonCyan,
         onTap: () => onNavigateTab(1),
       ),
-      (
-        title: 'Playlist TV',
-        subtitle: '${playlists.length} file & link',
-        icon: Icons.live_tv_rounded,
-        accent: AppColors.neonPurple,
-        onTap: () => onNavigateTab(2),
-      ),
-      (
-        title: 'NewTube',
-        subtitle: 'YouTube Audio & Video',
-        icon: Icons.smart_display_rounded,
-        accent: AppColors.netflixRed,
-        onTap: () => onNavigateTab(3),
-      ),
+      if (classicCardSlot == ClassicMoviesService.slotReplacePlaylistTv)
+        (
+          title: 'Film Klasik',
+          subtitle:
+              '${ClassicMoviesService.curatedCatalog.length}+ film public domain',
+          icon: Icons.local_movies_rounded,
+          accent: AppColors.netflixRed,
+          onTap: () => ClassicMoviesScreen.show(
+            context,
+            onHomeCardSlotChanged: onClassicCardSlotChanged,
+          ),
+        )
+      else
+        (
+          title: 'Playlist TV',
+          subtitle: '${playlists.length} file & link',
+          icon: Icons.live_tv_rounded,
+          accent: AppColors.neonPurple,
+          onTap: () => onNavigateTab(2),
+        ),
+      if (classicCardSlot == ClassicMoviesService.slotReplaceNewTube)
+        (
+          title: 'Film Klasik',
+          subtitle:
+              '${ClassicMoviesService.curatedCatalog.length}+ film public domain',
+          icon: Icons.local_movies_rounded,
+          accent: AppColors.netflixRed,
+          onTap: () => ClassicMoviesScreen.show(
+            context,
+            onHomeCardSlotChanged: onClassicCardSlotChanged,
+          ),
+        )
+      else
+        (
+          title: 'NewTube',
+          subtitle: 'YouTube Audio & Video',
+          icon: Icons.smart_display_rounded,
+          accent: AppColors.netflixRed,
+          onTap: () => onNavigateTab(3),
+        ),
       (
         title: 'Hallsem Cinema',
         subtitle: jf.movies.isNotEmpty
@@ -1714,9 +1759,9 @@ class _ContinueListeningCard extends StatelessWidget {
       child: Container(
         width: 152,
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: AppColors.card(context),
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+          border: Border.all(color: AppColors.highlight(context)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1775,8 +1820,8 @@ class _ContinueListeningCard extends StatelessWidget {
                     track.directoryName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.textSecondary,
+                    style: TextStyle(
+                      color: AppColors.subtext(context),
                       fontSize: 11,
                     ),
                   ),
@@ -1809,13 +1854,15 @@ class _DirectoryPosterCard extends StatelessWidget {
         width: 168,
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFFE9EFF5), Color(0xFFDDE5EE)],
+          gradient: LinearGradient(
+            colors: AppColors.isDark(context)
+                ? const [Color(0xFF1F242D), Color(0xFF171A21)]
+                : const [Color(0xFFE9EFF5), Color(0xFFDDE5EE)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.neonCyan.withValues(alpha: 0.14)),
+          border: Border.all(color: AppColors.highlight(context)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1826,12 +1873,17 @@ class _DirectoryPosterCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppColors.neonCyan.withValues(alpha: 0.1),
+                    color: (AppColors.isDark(context)
+                            ? const Color(0xFF38BDF8)
+                            : AppColors.neonCyan)
+                        .withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.folder_rounded,
-                    color: AppColors.neonCyan,
+                    color: AppColors.isDark(context)
+                        ? const Color(0xFF38BDF8)
+                        : AppColors.neonCyan,
                     size: 28,
                   ),
                 ),
@@ -1858,8 +1910,8 @@ class _DirectoryPosterCard extends StatelessWidget {
               group.directoryName,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppColors.textPrimary,
+              style: TextStyle(
+                color: AppColors.text(context),
                 fontWeight: FontWeight.w800,
                 fontSize: 15,
                 height: 1.2,
@@ -1879,8 +1931,8 @@ class _DirectoryPosterCard extends StatelessWidget {
               group.directoryPath,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppColors.textMuted,
+              style: TextStyle(
+                color: AppColors.subtext(context),
                 fontSize: 10.5,
               ),
             ),
@@ -1912,16 +1964,18 @@ class _M3uPosterCard extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: isLink
-                ? const [Color(0xFFFBF0DA), Color(0xFFF3DFBA)]
-                : const [Color(0xFFFBE7DC), Color(0xFFF4D5C4)],
+            colors: AppColors.isDark(context)
+                ? const [Color(0xFF26221D), Color(0xFF1A1815)]
+                : isLink
+                    ? const [Color(0xFFFBF0DA), Color(0xFFF3DFBA)]
+                    : const [Color(0xFFFBE7DC), Color(0xFFF4D5C4)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: (isLink ? AppColors.neonPurple : AppColors.spotifyGreen)
-                .withValues(alpha: 0.24),
+                .withValues(alpha: 0.28),
           ),
         ),
         child: Column(
@@ -1960,8 +2014,8 @@ class _M3uPosterCard extends StatelessWidget {
               playlist.name,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppColors.textPrimary,
+              style: TextStyle(
+                color: AppColors.text(context),
                 fontWeight: FontWeight.w800,
                 fontSize: 14.5,
                 height: 1.2,
@@ -1976,8 +2030,8 @@ class _M3uPosterCard extends StatelessWidget {
                     '${playlist.tracks.length} lagu • ${playlist.offlineTrackCount} offline',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.textSecondary,
+                    style: TextStyle(
+                      color: AppColors.subtext(context),
                       fontSize: 11,
                     ),
                   ),
@@ -2618,17 +2672,19 @@ class _YouTubeOfflineSection extends StatelessWidget {
                   child: Container(
                     width: 184,
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFE9EFF5), Color(0xFFDDE5EE)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: AppColors.isDark(context)
+                              ? const [Color(0xFF1F242D), Color(0xFF171A21)]
+                              : const [Color(0xFFE9EFF5), Color(0xFFDDE5EE)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: AppColors.highlight(context),
+                        ),
                       ),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: AppColors.neonCyan.withValues(alpha: 0.14),
-                      ),
-                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -2664,8 +2720,8 @@ class _YouTubeOfflineSection extends StatelessWidget {
                           folder.directoryName,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.textPrimary,
+                          style: TextStyle(
+                            color: AppColors.text(context),
                             fontWeight: FontWeight.w800,
                             fontSize: 14,
                           ),
@@ -2675,8 +2731,10 @@ class _YouTubeOfflineSection extends StatelessWidget {
                           '${folder.trackCount} lagu • YouTube Offline',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.neonCyan,
+                          style: TextStyle(
+                            color: AppColors.isDark(context)
+                                ? const Color(0xFF38BDF8)
+                                : AppColors.neonCyan,
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
                           ),
@@ -2736,7 +2794,7 @@ class _YouTubeOfflineSection extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.card(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -2777,8 +2835,8 @@ class _YouTubeOfflineSection extends StatelessWidget {
                             ),
                             Text(
                               '${folder.trackCount} lagu offline siap putar',
-                              style: const TextStyle(
-                                color: AppColors.textSecondary,
+                              style: TextStyle(
+                                color: AppColors.subtext(context),
                                 fontSize: 12,
                               ),
                             ),
@@ -2828,10 +2886,10 @@ class _YouTubeOfflineSection extends StatelessWidget {
                           );
                       final list = liveFolder?.tracks ?? const [];
                       if (list.isEmpty) {
-                        return const Center(
+                        return Center(
                           child: Text(
                             'Semua lagu di folder ini telah dihapus.',
-                            style: TextStyle(color: AppColors.textSecondary),
+                            style: TextStyle(color: AppColors.subtext(context)),
                           ),
                         );
                       }
@@ -3116,14 +3174,39 @@ class _StoreDiscoveryAndAdsSectionState
             ),
           )
         else
-          SizedBox(
-            height: 252,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: cards.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 14),
-              itemBuilder: (_, idx) => cards[idx],
-            ),
+          LayoutBuilder(
+            builder: (ctx, constraints) {
+              final w = constraints.maxWidth;
+              if (w >= 700) {
+                final cols = cards.length == 1
+                    ? 1
+                    : (w >= 1100 ? 3 : 2);
+                const spacing = 14.0;
+                final cardWidth =
+                    ((w - spacing * (cols - 1)) / cols).clamp(280.0, w);
+                return Wrap(
+                  spacing: spacing,
+                  runSpacing: spacing,
+                  children: [
+                    for (final c in cards)
+                      SizedBox(
+                        width: cardWidth,
+                        height: 252,
+                        child: c,
+                      ),
+                  ],
+                );
+              }
+              return SizedBox(
+                height: 252,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: cards.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 14),
+                  itemBuilder: (_, idx) => cards[idx],
+                ),
+              );
+            },
           ),
       ],
     );
@@ -3159,7 +3242,7 @@ class _StoreDiscoveryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          onTap: () => showStoreDetailSheet(context, store),
+          onTap: () => StoreProfileScreen.show(context, store),
           child: Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(

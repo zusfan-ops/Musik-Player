@@ -1,0 +1,874 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../services/backend_api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/backend_cloud_section.dart';
+import '../widgets/store_management_sheets.dart';
+
+/// Shopee-style Store Profile page showing full store info, interactive map location,
+/// all products with search & category filters, table booking (coffeeshop),
+/// and 2-way chat with the store owner for registered users.
+class StoreProfileScreen extends StatefulWidget {
+  const StoreProfileScreen({super.key, required this.initialStore});
+
+  final Map<String, dynamic> initialStore;
+
+  static Future<void> show(
+    BuildContext context,
+    Map<String, dynamic> store,
+  ) async {
+    await Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        builder: (_) => StoreProfileScreen(initialStore: store),
+      ),
+    );
+  }
+
+  @override
+  State<StoreProfileScreen> createState() => _StoreProfileScreenState();
+}
+
+class _StoreProfileScreenState extends State<StoreProfileScreen> {
+  final _api = BackendApiService.instance;
+  final _searchCtrl = TextEditingController();
+
+  late Map<String, dynamic> _store;
+  bool _loadingDetail = true;
+  bool _isLoggedIn = false;
+  String _selectedCategory = 'Semua';
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _store = Map<String, dynamic>.from(widget.initialStore);
+    unawaited(_loadFullStore());
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadFullStore() async {
+    final slug = _store['slug']?.toString() ?? '';
+    final results = await Future.wait([
+      _api.getAccountState(),
+      if (slug.isNotEmpty) _api.fetchStoreDetail(slug) else Future.value(null),
+    ]);
+    if (!mounted) return;
+    final acc = results[0] as ({String? email, String? name, bool isLoggedIn});
+    final detail = results[1] as Map<String, dynamic>?;
+    setState(() {
+      _isLoggedIn = acc.isLoggedIn;
+      if (detail != null) _store = detail;
+      _loadingDetail = false;
+    });
+  }
+
+  List<Map<String, dynamic>> get _allProducts => (_store['products'] as List?)
+          ?.whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList() ??
+      const <Map<String, dynamic>>[];
+
+  List<String> get _categories {
+    final set = <String>{'Semua'};
+    for (final p in _allProducts) {
+      final cat = p['category']?.toString().trim() ?? '';
+      if (cat.isNotEmpty) set.add(cat);
+    }
+    return set.toList();
+  }
+
+  List<Map<String, dynamic>> get _filteredProducts {
+    final q = _query.trim().toLowerCase();
+    return _allProducts.where((p) {
+      if (_selectedCategory != 'Semua' &&
+          (p['category']?.toString().trim() ?? '') != _selectedCategory) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final name = (p['name']?.toString() ?? '').toLowerCase();
+        final cat = (p['category']?.toString() ?? '').toLowerCase();
+        return name.contains(q) || cat.contains(q);
+      }
+      return true;
+    }).toList();
+  }
+
+  Future<void> _openStoreMapDialog() async {
+    final lat = (_store['latitude'] as num?)?.toDouble();
+    final lng = (_store['longitude'] as num?)?.toDouble();
+    if (lat == null || lng == null) return;
+    final addr = _store['address']?.toString() ?? '';
+    final mapsUrl = 'https://maps.google.com/?q=$lat,$lng';
+
+    const zoom = 15;
+    final n = math.pow(2, zoom).toInt();
+    final exactTileX = ((lng + 180.0) / 360.0) * n;
+    final clampedLat = lat.clamp(-85.0, 85.0);
+    final latRad = clampedLat * math.pi / 180.0;
+    final exactTileY =
+        (1.0 - math.log(math.tan(latRad) + 1.0 / math.cos(latRad)) / math.pi) /
+            2.0 *
+            n;
+    final cx = exactTileX.floor();
+    final cy = exactTileY.floor();
+    final fx = exactTileX - cx;
+    final fy = exactTileY - cy;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.location_on_rounded, color: Color(0xFFE50914)),
+            const SizedBox(width: 8),
+            Expanded(child: Text('Lokasi ${_store['name'] ?? 'Toko'}')),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (addr.isNotEmpty) ...[
+                Text(addr, style: const TextStyle(fontSize: 13)),
+                const SizedBox(height: 10),
+              ],
+              SizedBox(
+                height: 240,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: LayoutBuilder(
+                    builder: (_, box) {
+                      const tileSize = 256.0;
+                      final ox = box.maxWidth / 2 - fx * tileSize;
+                      final oy = box.maxHeight / 2 - fy * tileSize;
+                      return Stack(
+                        children: [
+                          Container(color: const Color(0xFF1E293B)),
+                          for (int dx = -1; dx <= 1; dx++)
+                            for (int dy = -1; dy <= 1; dy++)
+                              Positioned(
+                                left: ox + dx * tileSize,
+                                top: oy + dy * tileSize,
+                                width: tileSize,
+                                height: tileSize,
+                                child: Image.network(
+                                  'https://tile.openstreetmap.org/$zoom/${(cx + dx) % n}/${(cy + dy).clamp(0, n - 1)}.png',
+                                  headers: const {
+                                    'User-Agent':
+                                        'MediaCenterApp/1.13 (https://mediacenter.ordr.my.id)',
+                                  },
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => Container(
+                                    color: const Color(0xFF334155),
+                                  ),
+                                ),
+                              ),
+                          const Center(
+                            child: Padding(
+                              padding: EdgeInsets.only(bottom: 32),
+                              child: Icon(
+                                Icons.location_on_rounded,
+                                color: Color(0xFFE50914),
+                                size: 40,
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SelectableText(
+                'GPS: ${lat.toStringAsFixed(6)}, ${lng.toStringAsFixed(6)}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.subtext(ctx),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Tutup'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              unawaited(
+                SharePlus.instance.share(
+                  ShareParams(uri: Uri.parse(mapsUrl)),
+                ),
+              );
+            },
+            icon: const Icon(Icons.share_rounded, size: 16),
+            label: const Text('Bagikan Google Maps'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openBuyerChat({String? prefillMessage}) async {
+    if (!_isLoggedIn) {
+      await showCloudAuthDialog(
+        context,
+        isRegister: false,
+        onAuthSuccess: _loadFullStore,
+      );
+      if (!mounted) return;
+      final acc = await _api.getAccountState();
+      if (!mounted || !acc.isLoggedIn) return;
+      setState(() => _isLoggedIn = true);
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.elevated(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _BuyerStoreChatSheet(
+        slug: _store['slug']?.toString() ?? '',
+        storeName: _store['name']?.toString() ?? 'Toko',
+        prefillMessage: prefillMessage,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textColor = AppColors.text(context);
+    final subtextColor = AppColors.subtext(context);
+    final cardColor = AppColors.card(context);
+    final borderColor = AppColors.highlight(context);
+
+    final name = _store['name']?.toString() ?? 'Toko';
+    final slug = _store['slug']?.toString() ?? '';
+    final storeType = _store['store_type']?.toString() ?? 'umum';
+    final isCoffeeshop = storeType.toLowerCase() == 'coffeeshop';
+    final address = _store['address']?.toString() ?? '';
+    final hours = _store['opening_hours']?.toString() ?? '';
+    final hasGps = _store['latitude'] != null && _store['longitude'] != null;
+    final publicUrl =
+        _store['public_url']?.toString() ?? 'https://mediacenter.ordr.my.id/$slug';
+    final filtered = _filteredProducts;
+
+    return Scaffold(
+      backgroundColor: AppColors.bg(context),
+      appBar: AppBar(
+        backgroundColor: AppColors.bg(context),
+        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            tooltip: 'Chat Pemilik Toko',
+            icon: const Icon(Icons.chat_rounded, color: Color(0xFF0284C7)),
+            onPressed: () => _openBuyerChat(),
+          ),
+          IconButton(
+            tooltip: 'Bagikan Link Toko',
+            icon: const Icon(Icons.share_rounded),
+            onPressed: () {
+              unawaited(
+                SharePlus.instance.share(
+                  ShareParams(uri: Uri.parse(publicUrl)),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _loadFullStore,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          children: [
+            // Shopee-style Store Header Card
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: cardColor,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: borderColor),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: AppColors.spotifyGreen.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(
+                          Icons.storefront_rounded,
+                          color: AppColors.spotifyGreen,
+                          size: 32,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    name,
+                                    style: TextStyle(
+                                      color: textColor,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: (_store['is_open'] == false
+                                            ? Colors.redAccent
+                                            : const Color(0xFF22C55E))
+                                        .withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    _store['is_open'] == false ? 'TUTUP' : 'BUKA',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: _store['is_open'] == false
+                                          ? Colors.redAccent
+                                          : const Color(0xFF22C55E),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 10,
+                              children: [
+                                Text(
+                                  storeType.toUpperCase(),
+                                  style: TextStyle(
+                                    color: subtextColor,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                if ((_store['rating_count'] as num? ?? 0) > 0)
+                                  Text(
+                                    '★ ${_store['rating_avg']} (${_store['rating_count']})',
+                                    style: const TextStyle(
+                                      color: Color(0xFFF59E0B),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                Text(
+                                  '${_allProducts.length} Produk',
+                                  style: TextStyle(
+                                    color: subtextColor,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (address.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.location_on_outlined,
+                          size: 16,
+                          color: subtextColor,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            address,
+                            style: TextStyle(color: subtextColor, fontSize: 12.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (hours.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.access_time_rounded,
+                          size: 15,
+                          color: subtextColor,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Jam buka: $hours',
+                          style: TextStyle(color: subtextColor, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () => _openBuyerChat(),
+                        icon: const Icon(Icons.chat_rounded, size: 17),
+                        label: Text(
+                          _isLoggedIn
+                              ? 'Chat Pemilik Toko'
+                              : 'Login untuk Chat Toko',
+                        ),
+                      ),
+                      if (hasGps)
+                        OutlinedButton.icon(
+                          onPressed: _openStoreMapDialog,
+                          icon: const Icon(Icons.map_rounded, size: 17),
+                          label: const Text('Lihat Peta (Maps)'),
+                        ),
+                      if (isCoffeeshop)
+                        OutlinedButton.icon(
+                          onPressed: () => showStoreDetailSheet(context, _store),
+                          icon: const Icon(Icons.table_restaurant_rounded, size: 17),
+                          label: const Text('Booking Meja'),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          unawaited(
+                            SharePlus.instance.share(
+                              ShareParams(uri: Uri.parse(publicUrl)),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.shopping_bag_outlined, size: 17),
+                        label: const Text('Order via Web'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            // Search & Category Filter
+            TextField(
+              controller: _searchCtrl,
+              onChanged: (v) => setState(() => _query = v),
+              decoration: InputDecoration(
+                hintText: 'Cari produk di $name...',
+                prefixIcon: const Icon(Icons.search_rounded),
+                filled: true,
+                fillColor: cardColor,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+              ),
+            ),
+            if (_categories.length > 1) ...[
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final cat in _categories)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: FilterChip(
+                          label: Text(cat),
+                          selected: _selectedCategory == cat,
+                          onSelected: (_) =>
+                              setState(() => _selectedCategory = cat),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+
+            if (_loadingDetail && _allProducts.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (filtered.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: cardColor,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: borderColor),
+                ),
+                child: Center(
+                  child: Text(
+                    'Belum ada produk yang cocok.',
+                    style: TextStyle(color: subtextColor),
+                  ),
+                ),
+              )
+            else
+              LayoutBuilder(
+                builder: (_, box) {
+                  final w = box.maxWidth;
+                  final cols = w >= 1000 ? 4 : (w >= 650 ? 3 : 2);
+                  const spacing = 12.0;
+                  final cardW = (w - spacing * (cols - 1)) / cols;
+                  return Wrap(
+                    spacing: spacing,
+                    runSpacing: spacing,
+                    children: [
+                      for (final p in filtered)
+                        SizedBox(
+                          width: cardW,
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: cardColor,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: borderColor),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  height: 92,
+                                  width: double.infinity,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.elevated(context),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
+                                    isCoffeeshop
+                                        ? Icons.coffee_rounded
+                                        : Icons.inventory_2_outlined,
+                                    size: 36,
+                                    color: subtextColor,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  p['category']?.toString() ?? 'Umum',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: subtextColor,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  p['name']?.toString() ?? '',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: textColor,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Rp ${p['price'] ?? 0} / ${p['unit'] ?? 'pcs'}',
+                                  style: const TextStyle(
+                                    color: Color(0xFF22C55E),
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Stok: ${p['stock'] ?? 0}',
+                                  style: TextStyle(
+                                    color: subtextColor,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () {
+                                      final pid = (p['id'] as num?)?.toInt();
+                                      if (slug.isNotEmpty && pid != null) {
+                                        unawaited(
+                                          _api.trackStoreView(
+                                            slug,
+                                            productId: pid,
+                                          ),
+                                        );
+                                      }
+                                      unawaited(
+                                        _openBuyerChat(
+                                          prefillMessage:
+                                              'Halo, apakah produk "${p['name']}" (Rp ${p['price']}) masih tersedia?',
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(
+                                      Icons.chat_bubble_outline_rounded,
+                                      size: 14,
+                                    ),
+                                    label: const Text(
+                                      'Tanya Produk',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BuyerStoreChatSheet extends StatefulWidget {
+  const _BuyerStoreChatSheet({
+    required this.slug,
+    required this.storeName,
+    this.prefillMessage,
+  });
+
+  final String slug;
+  final String storeName;
+  final String? prefillMessage;
+
+  @override
+  State<_BuyerStoreChatSheet> createState() => _BuyerStoreChatSheetState();
+}
+
+class _BuyerStoreChatSheetState extends State<_BuyerStoreChatSheet> {
+  final _api = BackendApiService.instance;
+  final _msgCtrl = TextEditingController();
+  List<Map<String, dynamic>> _messages = const [];
+  bool _loading = true;
+  bool _sending = false;
+  Timer? _pollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.prefillMessage != null && widget.prefillMessage!.isNotEmpty) {
+      _msgCtrl.text = widget.prefillMessage!;
+    }
+    unawaited(_load());
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 8),
+      (_) => unawaited(_load(silent: true)),
+    );
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _msgCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent && mounted) setState(() => _loading = true);
+    final list = await _api.fetchBuyerStoreChat(widget.slug);
+    if (!mounted) return;
+    setState(() {
+      _messages = list;
+      _loading = false;
+    });
+  }
+
+  Future<void> _send() async {
+    final text = _msgCtrl.text.trim();
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    final err = await _api.sendBuyerStoreChat(widget.slug, text);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (err == null) {
+      _msgCtrl.clear();
+      await _load(silent: true);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textColor = AppColors.text(context);
+    final subtextColor = AppColors.subtext(context);
+    final cardColor = AppColors.card(context);
+
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.78,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+            child: Row(
+              children: [
+                const Icon(Icons.storefront_rounded, color: Color(0xFF0284C7)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Chat • ${widget.storeName}',
+                    style: TextStyle(
+                      color: textColor,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: Icon(Icons.close, color: subtextColor),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: AppColors.highlight(context)),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _messages.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Mulai percakapan dengan pemilik ${widget.storeName}.',
+                          style: TextStyle(color: subtextColor),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.all(14),
+                        itemCount: _messages.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, i) {
+                          final m = _messages[i];
+                          final isBuyer = m['sender_type'] == 'buyer';
+                          return Align(
+                            alignment: isBuyer
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
+                            child: Container(
+                              constraints: const BoxConstraints(maxWidth: 300),
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: isBuyer
+                                    ? const Color(0xFF22C55E)
+                                        .withValues(alpha: 0.16)
+                                    : const Color(0xFF0EA5E9)
+                                        .withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isBuyer
+                                      ? const Color(0xFF16A34A)
+                                          .withValues(alpha: 0.4)
+                                      : const Color(0xFF0284C7)
+                                          .withValues(alpha: 0.4),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    isBuyer ? 'Anda' : widget.storeName,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: isBuyer
+                                          ? const Color(0xFF15803D)
+                                          : const Color(0xFF0284C7),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    m['body']?.toString() ?? '',
+                                    style: TextStyle(
+                                      color: textColor,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+          ),
+          Container(
+            padding: EdgeInsets.fromLTRB(
+              12,
+              8,
+              12,
+              MediaQuery.of(context).viewInsets.bottom + 12,
+            ),
+            color: cardColor,
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _msgCtrl,
+                    style: TextStyle(color: textColor),
+                    decoration: const InputDecoration(
+                      hintText: 'Tulis pesan ke pemilik toko...',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _sending ? null : _send,
+                  child: _sending
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.send_rounded),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

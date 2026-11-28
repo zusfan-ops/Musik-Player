@@ -1420,4 +1420,100 @@ class BackendApiService {
       }
     } catch (_) {}
   }
+
+  Future<List<Map<String, dynamic>>> fetchBuyerStoreChat(String slug) async {
+    final token = await getToken();
+    if (token == null || token.isEmpty) return const [];
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/stores/${Uri.encodeComponent(slug)}/chat'),
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(_timeout);
+      if (res.statusCode < 200 || res.statusCode >= 300) return const [];
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final data = decoded['data'] as List<dynamic>? ?? const [];
+      return data.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<String?> sendBuyerStoreChat(String slug, String body) async {
+    final token = await getToken();
+    if (token == null || token.isEmpty) {
+      return 'Silakan login terlebih dahulu untuk chat dengan pemilik toko.';
+    }
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/stores/${Uri.encodeComponent(slug)}/chat'),
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({'body': body.trim()}),
+          )
+          .timeout(_timeout);
+      if (res.statusCode >= 200 && res.statusCode < 300) return null;
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      return decoded['message'] as String? ?? 'Gagal mengirim pesan.';
+    } catch (e) {
+      return 'Gagal menghubungi server: $e';
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchOwnerStoreChats() async {
+    final token = await getToken();
+    if (token == null || token.isEmpty) return const [];
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/store/chats'),
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(_timeout);
+      if (res.statusCode < 200 || res.statusCode >= 300) return const [];
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final data = decoded['data'] as List<dynamic>? ?? const [];
+      return data.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<String?> replyOwnerStoreChat(int customerUserId, String body) async {
+    final token = await getToken();
+    if (token == null || token.isEmpty) return 'Silakan login terlebih dahulu.';
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/store/chats/$customerUserId/reply'),
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({'body': body.trim()}),
+          )
+          .timeout(_timeout);
+      if (res.statusCode >= 200 && res.statusCode < 300) return null;
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      return decoded['message'] as String? ?? 'Gagal membalas pesan.';
+    } catch (e) {
+      return 'Gagal menghubungi server: $e';
+    }
+  }
 }

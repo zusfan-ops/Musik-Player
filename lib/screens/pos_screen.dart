@@ -824,8 +824,8 @@ class _PosCashierTabState extends State<_PosCashierTab> {
                                 ),
                                 Text(
                                   'Stok ${prod.stock}',
-                                  style: const TextStyle(
-                                    color: AppColors.textMuted,
+                                  style: TextStyle(
+                                    color: AppColors.subtext(context),
                                     fontSize: 10.5,
                                   ),
                                 ),
@@ -966,7 +966,7 @@ class _PosCashierTabState extends State<_PosCashierTab> {
           prod.category.toLowerCase().contains('kopi')
               ? Icons.coffee_rounded
               : Icons.inventory_2_outlined,
-          color: AppColors.textMuted,
+          color: AppColors.subtext(context),
           size: 32,
         ),
       ),
@@ -1883,9 +1883,9 @@ class _PosProductsTabState extends State<_PosProductsTab> {
                               width: 64,
                               height: 64,
                               color: AppColors.card(context),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.add_photo_alternate_outlined,
-                                color: AppColors.textMuted,
+                                color: AppColors.subtext(context),
                               ),
                             ),
                     ),
@@ -2486,11 +2486,11 @@ class _PosReportsTabState extends State<_PosReportsTab> {
           ],
         ),
         if (expenses.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
               'Belum ada pengeluaran tercatat pada periode ini.',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+              style: TextStyle(color: AppColors.subtext(context), fontSize: 12),
             ),
           )
         else
@@ -2531,9 +2531,9 @@ class _PosReportsTabState extends State<_PosReportsTab> {
         ),
         const SizedBox(height: 6),
         if (orders.isEmpty)
-          const Text(
+          Text(
             'Belum ada transaksi pada periode ini.',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            style: TextStyle(color: AppColors.subtext(context), fontSize: 12),
           )
         else
           for (final o in orders.take(30))

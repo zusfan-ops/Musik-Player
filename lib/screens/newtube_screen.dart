@@ -21,6 +21,7 @@ class _NewTubeScreenState extends State<NewTubeScreen>
     with AutomaticKeepAliveClientMixin {
   final TextEditingController _searchCtrl = TextEditingController();
   List<NewTubeItem> _results = const [];
+  List<NewTubeItem> _similarVideos = const [];
   List<NewTubeItem> _shorts = const [];
   List<NewTubePlaylistItem> _playlists = const [];
   bool _isSearching = false;
@@ -112,8 +113,16 @@ class _NewTubeScreenState extends State<NewTubeScreen>
         _results = results[0] as List<NewTubeItem>;
         _playlists = results[1] as List<NewTubePlaylistItem>;
         _shorts = results[2] as List<NewTubeItem>;
+        _similarVideos = const [];
         _isSearching = false;
       });
+      unawaited(
+        NewTubeService.fetchRelatedOrSimilar(q, _results).then((sim) {
+          if (mounted && sim.isNotEmpty) {
+            setState(() => _similarVideos = sim);
+          }
+        }),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -149,6 +158,16 @@ class _NewTubeScreenState extends State<NewTubeScreen>
     if (_loadingItemId != null) return;
     setState(() => _loadingItemId = item.videoId);
     unawaited(YouTubeRecommendationPrefs.recordPlay(item));
+    unawaited(
+      NewTubeService.fetchRelatedOrSimilar(
+        item.author.isNotEmpty ? item.author : item.title,
+        [item, ..._results],
+      ).then((sim) {
+        if (mounted && sim.isNotEmpty) {
+          setState(() => _similarVideos = sim);
+        }
+      }),
+    );
 
     try {
       if (!asVideo && !queueOnly) {
@@ -815,6 +834,54 @@ class _NewTubeScreenState extends State<NewTubeScreen>
                                   SizedBox(
                                     width: cardW,
                                     child: _buildVideoCard(_results[i], i),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
+                      if (showVideos && _similarVideos.isNotEmpty) ...[
+                        const SizedBox(height: 22),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.auto_awesome_rounded,
+                                size: 18,
+                                color: AppColors.netflixRed,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Video Serupa & Rekomendasi',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                  color: Theme.of(context).colorScheme.onSurface,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        LayoutBuilder(
+                          builder: (simCtx, simBox) {
+                            final w = simBox.maxWidth;
+                            final cols = w >= 1180
+                                ? 4
+                                : (w >= 820 ? 3 : (w >= 540 ? 2 : 1));
+                            const spacing = 14.0;
+                            final cardW = (w - spacing * (cols - 1)) / cols;
+                            return Wrap(
+                              spacing: spacing,
+                              runSpacing: 16,
+                              children: [
+                                for (int i = 0; i < _similarVideos.length; i++)
+                                  SizedBox(
+                                    width: cardW,
+                                    child: _buildVideoCard(
+                                      _similarVideos[i],
+                                      i,
+                                    ),
                                   ),
                               ],
                             );

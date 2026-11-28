@@ -7,6 +7,7 @@ use App\Models\AdCampaign;
 use App\Models\AdEvent;
 use App\Models\Store;
 use App\Models\StoreBooking;
+use App\Models\StoreChatMessage;
 use App\Models\StoreFinanceEntry;
 use App\Models\StoreJukeboxRequest;
 use App\Models\StoreOrder;
@@ -26,15 +27,12 @@ class StoreApiController extends Controller
     {
         $query = Store::publiclyVisible()
             ->where('show_on_home', true)
+            ->where('is_open', true)
             ->with(['products' => fn ($q) => $q->where('is_active', true)->limit(4)]);
 
         $storeType = trim((string) $request->query('store_type', ''));
         if ($storeType !== '' && in_array($storeType, Store::TYPES, true)) {
             $query->where('store_type', $storeType);
-        }
-
-        if ($request->boolean('only_open')) {
-            $query->where('is_open', true);
         }
 
         $lat = $request->query('lat');
@@ -691,6 +689,149 @@ class StoreApiController extends Controller
             'ok' => true,
             'count' => count($data['products']),
         ]);
+    }
+
+    public function getBuyerChat(Request $request, string $slug): JsonResponse
+    {
+        $store = Store::publiclyVisible()->where('slug', strtolower(trim($slug)))->first();
+        if (!$store) {
+            return response()->json(['message' => 'Toko tidak ditemukan.'], 404);
+        }
+
+        $user = $request->user();
+        $messages = StoreChatMessage::where('store_id', $store->id)
+            ->where('customer_user_id', $user->id)
+            ->orderBy('created_at')
+            ->limit(100)
+            ->get();
+
+        StoreChatMessage::where('store_id', $store->id)
+            ->where('customer_user_id', $user->id)
+            ->where('sender_type', 'owner')
+            ->where('is_read', false)
+            ->update(['is_read' => true]);
+
+        return response()->json([
+            'data' => $messages->map(fn (StoreChatMessage $m) => [
+                'id' => $m->id,
+                'sender_type' => $m->sender_type,
+                'body' => $m->body,
+                'created_at' => $m->created_at?->toIso8601String(),
+            ])->values(),
+        ]);
+    }
+
+    public function sendBuyerChat(Request $request, string $slug): JsonResponse
+    {
+        $store = Store::publiclyVisible()->where('slug', strtolower(trim($slug)))->first();
+        if (!$store) {
+            return response()->json(['message' => 'Toko tidak ditemukan.'], 404);
+        }
+
+        $data = $request->validate([
+            'body' => ['required', 'string', 'min:1', 'max:2000'],
+        ]);
+
+        $user = $request->user();
+        $msg = StoreChatMessage::create([
+            'store_id' => $store->id,
+            'customer_user_id' => $user->id,
+            'sender_type' => 'buyer',
+            'sender_id' => $user->id,
+            'body' => trim($data['body']),
+            'is_read' => false,
+        ]);
+
+        return response()->json([
+            'data' => [
+                'id' => $msg->id,
+                'sender_type' => $msg->sender_type,
+                'body' => $msg->body,
+                'created_at' => $msg->created_at?->toIso8601String(),
+            ],
+        ], 201);
+    }
+
+    public function ownerChatsIndex(Request $request): JsonResponse
+    {
+        $store = $request->user()->store;
+        if (!$store) {
+            return response()->json(['data' => []]);
+        }
+
+        $all = StoreChatMessage::with('customerUser:id,name,email,phone')
+            ->where('store_id', $store->id)
+            ->orderBy('created_at')
+            ->get()
+            ->groupBy('customer_user_id');
+
+        $threads = [];
+        foreach ($all as $custId => $msgs) {
+            $first = $msgs->first();
+            $last = $msgs->last();
+            $unread = $msgs->where('sender_type', 'buyer')->where('is_read', false)->count();
+            $threads[] = [
+                'customer_user_id' => (int) $custId,
+                'customer_name' => $first?->customerUser?->name ?? 'Pembeli',
+                'customer_phone' => $first?->customerUser?->phone,
+                'unread_count' => $unread,
+                'last_message' => $last?->body ?? '',
+                'updated_at' => $last?->created_at?->toIso8601String(),
+                'messages' => $msgs->map(fn (StoreChatMessage $m) => [
+                    'id' => $m->id,
+                    'sender_type' => $m->sender_type,
+                    'body' => $m->body,
+                    'created_at' => $m->created_at?->toIso8601String(),
+                ])->values(),
+            ];
+        }
+
+        usort($threads, fn ($a, $b) => strcmp((string) $b['updated_at'], (string) $a['updated_at']));
+
+        return response()->json(['data' => $threads]);
+    }
+
+    public function ownerReplyChat(Request $request, int $customerUserId): JsonResponse
+    {
+        $store = $request->user()->store;
+        if (!$store) {
+            return response()->json(['message' => 'Toko belum diaktifkan.'], 404);
+        }
+
+        $hasThread = StoreChatMessage::where('store_id', $store->id)
+            ->where('customer_user_id', $customerUserId)
+            ->exists();
+        if (!$hasThread) {
+            return response()->json(['message' => 'Thread chat tidak ditemukan.'], 404);
+        }
+
+        $data = $request->validate([
+            'body' => ['required', 'string', 'min:1', 'max:2000'],
+        ]);
+
+        StoreChatMessage::where('store_id', $store->id)
+            ->where('customer_user_id', $customerUserId)
+            ->where('sender_type', 'buyer')
+            ->where('is_read', false)
+            ->update(['is_read' => true]);
+
+        $msg = StoreChatMessage::create([
+            'store_id' => $store->id,
+            'customer_user_id' => $customerUserId,
+            'sender_type' => 'owner',
+            'sender_id' => $request->user()->id,
+            'body' => trim($data['body']),
+            'is_read' => false,
+        ]);
+
+        return response()->json([
+            'data' => [
+                'id' => $msg->id,
+                'sender_type' => $msg->sender_type,
+                'body' => $msg->body,
+                'created_at' => $msg->created_at?->toIso8601String(),
+            ],
+        ], 201);
     }
 
     private function haversineKm(float $lat1, float $lon1, float $lat2, float $lon2): float

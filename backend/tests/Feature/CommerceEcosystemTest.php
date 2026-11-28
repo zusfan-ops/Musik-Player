@@ -228,5 +228,21 @@ class CommerceEcosystemTest extends TestCase
             ->assertStatus(200)
             ->assertJsonCount(0, 'data');
         $this->get('/kopi-nusantara')->assertStatus(200)->assertSee('Matcha Latte');
+
+        // Re-enable show_on_home = true, but close store (is_open = false) -> also hidden from Home!
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->putJson('/api/v1/store/me', [
+                'name' => 'Kopi Nusantara',
+                'slug' => 'kopi-nusantara',
+                'store_type' => 'coffeeshop',
+                'show_on_home' => true,
+                'is_open' => false,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.is_open', false);
+
+        $this->getJson('/api/v1/stores/discover')
+            ->assertStatus(200)
+            ->assertJsonCount(0, 'data');
     }
 }

@@ -13,6 +13,7 @@ import 'providers/music_provider.dart';
 import 'providers/pos_provider.dart';
 import 'providers/profile_jellyfin_provider.dart';
 import 'screens/android_tv_shell.dart';
+import 'screens/classic_movies_screen.dart';
 import 'screens/directories_screen.dart';
 import 'screens/driving_mode_screen.dart';
 import 'screens/home_screen.dart';
@@ -394,6 +395,18 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                       onTap: () {
                         Navigator.pop(sheetCtx);
                         _switchTab(5);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    _MoreMenuTile(
+                      icon: Icons.local_movies_rounded,
+                      color: AppColors.netflixRed,
+                      title: 'Film Klasik',
+                      subtitle: 'Katalog Film Public Domain • Legal & Gratis',
+                      selected: false,
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        ClassicMoviesScreen.show(context);
                       },
                     ),
                     const SizedBox(height: 8),
@@ -801,6 +814,12 @@ class _DesktopSidebarNav extends StatelessWidget {
                     label: 'Hallsem Cinema',
                     selected: selectedIndex == 4,
                     onTap: () => onSelected(4),
+                  ),
+                  _SidebarItem(
+                    icon: Icons.local_movies_rounded,
+                    label: 'Film Klasik',
+                    selected: false,
+                    onTap: () => ClassicMoviesScreen.show(context),
                   ),
                   const SizedBox(height: 14),
                   const _SidebarSectionLabel('BISNIS & KASIR'),

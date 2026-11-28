@@ -88,5 +88,9 @@ Route::prefix('v1')->group(function () {
         Route::patch('/store/jukebox/{jukeboxRequest}', [StoreApiController::class, 'updateJukeboxStatus']);
         Route::post('/store/finance/sync', [StoreApiController::class, 'syncFinance']);
         Route::post('/store/boost-ad', [StoreApiController::class, 'submitBoostAd']);
+        Route::get('/stores/{slug}/chat', [StoreApiController::class, 'getBuyerChat']);
+        Route::post('/stores/{slug}/chat', [StoreApiController::class, 'sendBuyerChat']);
+        Route::get('/store/chats', [StoreApiController::class, 'ownerChatsIndex']);
+        Route::post('/store/chats/{customerUserId}/reply', [StoreApiController::class, 'ownerReplyChat']);
     });
 });

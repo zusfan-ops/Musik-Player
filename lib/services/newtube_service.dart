@@ -506,6 +506,63 @@ class NewTubeService {
     }
   }
 
+  /// Fetches YouTube Web-style similar / recommended videos using related videos
+  /// of the top result, falling back to a mix search if needed.
+  static Future<List<NewTubeItem>> fetchRelatedOrSimilar(
+    String query,
+    List<NewTubeItem> primaryResults,
+  ) async {
+    final excludeIds = primaryResults.map((e) => e.videoId).toSet();
+    final related = <NewTubeItem>[];
+
+    if (primaryResults.isNotEmpty) {
+      final yt = YoutubeExplode();
+      try {
+        final top = await yt.videos
+            .get(primaryResults.first.videoId)
+            .timeout(const Duration(seconds: 8));
+        final relList = await yt.videos
+            .getRelatedVideos(top)
+            .timeout(const Duration(seconds: 8));
+        if (relList != null) {
+          for (final v in relList) {
+            if (excludeIds.add(v.id.value)) {
+              related.add(
+                NewTubeItem(
+                  videoId: v.id.value,
+                  title: v.title,
+                  author: v.author,
+                  duration: v.duration,
+                  thumbnailUrl: v.thumbnails.mediumResUrl.isNotEmpty
+                      ? v.thumbnails.mediumResUrl
+                      : 'https://i.ytimg.com/vi/${v.id.value}/hqdefault.jpg',
+                ),
+              );
+              if (related.length >= 8) break;
+            }
+          }
+        }
+      } catch (_) {
+      } finally {
+        yt.close();
+      }
+    }
+
+    if (related.length < 4 && query.trim().isNotEmpty) {
+      try {
+        final mix = await searchVideos('${query.trim()} mix');
+        for (final item in mix) {
+          if (excludeIds.add(item.videoId)) {
+            related.add(item);
+            if (related.length >= 8) break;
+          }
+        }
+      } catch (_) {}
+    }
+
+    return related;
+  }
+
   /// Searches YouTube playlists matching [query] (using Innertube Playlist filter).
   static Future<List<NewTubePlaylistItem>> searchPlaylists(String query) async {
     final trimmed = query.trim();

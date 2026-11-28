@@ -137,6 +137,10 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
   List<Map<String, dynamic>> _jukeboxRequests = const [];
   List<Map<String, dynamic>> _boostAds = const [];
   List<Map<String, dynamic>> _cloudFinance = const [];
+  List<Map<String, dynamic>> _buyerChats = const [];
+  int? _selectedBuyerId;
+  final _ownerChatReplyCtrl = TextEditingController();
+  bool _sendingOwnerChat = false;
   Timer? _addrDebounce;
   List<PlaceSuggestion> _addrSuggestions = const [];
   bool _searchingAddr = false;
@@ -166,6 +170,7 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
     _boostTitleCtrl.dispose();
     _boostDescCtrl.dispose();
     _boostUrlCtrl.dispose();
+    _ownerChatReplyCtrl.dispose();
     super.dispose();
   }
 
@@ -227,7 +232,12 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
           .whereType<Map<String, dynamic>>()
           .toList();
     }
-    setState(() => _loading = false);
+    final chats = await _api.fetchOwnerStoreChats();
+    if (!mounted) return;
+    setState(() {
+      _buyerChats = chats;
+      _loading = false;
+    });
   }
 
   Future<void> _saveAndSyncPosProducts() async {
@@ -397,7 +407,7 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 6,
+      length: 7,
       child: SizedBox(
         height: MediaQuery.of(context).size.height * 0.9,
         child: Column(
@@ -417,15 +427,16 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
                 ],
               ),
             ),
-            const TabBar(
+            TabBar(
               isScrollable: true,
               tabs: [
-                Tab(text: 'Pengaturan Toko'),
-                Tab(text: 'QR Menu & Maps'),
-                Tab(text: 'Antrean Order'),
-                Tab(text: 'Voucher & Jukebox'),
-                Tab(text: 'Keuangan & Boost'),
-                Tab(text: 'Analisa & CRM'),
+                const Tab(text: 'Pengaturan Toko'),
+                const Tab(text: 'QR Menu & Maps'),
+                const Tab(text: 'Antrean Order'),
+                const Tab(text: 'Voucher & Jukebox'),
+                const Tab(text: 'Keuangan & Boost'),
+                const Tab(text: 'Analisa & CRM'),
+                Tab(text: 'Chat Pembeli (${_buyerChats.length})'),
               ],
             ),
             Expanded(
@@ -1142,12 +1153,187 @@ class _StoreManagementSheetState extends State<_StoreManagementSheet> {
                                   ),
                               ],
                             ),
+
+                            // Tab 7: Chat Pembeli (2-Way Store Owner <-> Registered Buyer)
+                            _buildOwnerBuyerChatsTab(),
                           ],
                         ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildOwnerBuyerChatsTab() {
+    if (_buyerChats.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.chat_bubble_outline_rounded, size: 42),
+              const SizedBox(height: 10),
+              const Text(
+                'Belum ada pesan dari pembeli.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _load,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Muat Ulang'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final selected = _selectedBuyerId != null
+        ? _buyerChats.cast<Map<String, dynamic>?>().firstWhere(
+              (c) => c?['customer_user_id'] == _selectedBuyerId,
+              orElse: () => null,
+            )
+        : null;
+
+    if (selected == null) {
+      return ListView.separated(
+        padding: const EdgeInsets.all(14),
+        itemCount: _buyerChats.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (_, i) {
+          final thread = _buyerChats[i];
+          final custId = (thread['customer_user_id'] as num?)?.toInt() ?? 0;
+          final unread = (thread['unread_count'] as num?)?.toInt() ?? 0;
+          return Card(
+            child: ListTile(
+              leading: const CircleAvatar(
+                child: Icon(Icons.person_rounded),
+              ),
+              title: Text(thread['customer_name']?.toString() ?? 'Pembeli'),
+              subtitle: Text(
+                thread['last_message']?.toString() ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: unread > 0
+                  ? Badge(label: Text('$unread'))
+                  : const Icon(Icons.chevron_right_rounded),
+              onTap: () => setState(() => _selectedBuyerId = custId),
+            ),
+          );
+        },
+      );
+    }
+
+    final custId = (selected['customer_user_id'] as num?)?.toInt() ?? 0;
+    final msgs = (selected['messages'] as List?)
+            ?.whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList() ??
+        const <Map<String, dynamic>>[];
+
+    return Column(
+      children: [
+        ListTile(
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: () => setState(() => _selectedBuyerId = null),
+          ),
+          title: Text(selected['customer_name']?.toString() ?? 'Pembeli'),
+          subtitle: selected['customer_phone'] != null
+              ? Text('WA: ${selected['customer_phone']}')
+              : null,
+          trailing: IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: _load,
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.all(14),
+            itemCount: msgs.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (_, idx) {
+              final m = msgs[idx];
+              final isOwner = m['sender_type'] == 'owner';
+              return Align(
+                alignment:
+                    isOwner ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 300),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: isOwner
+                        ? const Color(0xFF22C55E).withValues(alpha: 0.16)
+                        : const Color(0xFF0EA5E9).withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isOwner
+                            ? 'Anda (Toko)'
+                            : (selected['customer_name']?.toString() ??
+                                'Pembeli'),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(m['body']?.toString() ?? ''),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _ownerChatReplyCtrl,
+                  decoration: const InputDecoration(
+                    hintText: 'Balas pesan pembeli...',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: _sendingOwnerChat
+                    ? null
+                    : () async {
+                        final txt = _ownerChatReplyCtrl.text.trim();
+                        if (txt.isEmpty) return;
+                        setState(() => _sendingOwnerChat = true);
+                        final err =
+                            await _api.replyOwnerStoreChat(custId, txt);
+                        if (!mounted) return;
+                        setState(() => _sendingOwnerChat = false);
+                        if (err == null) {
+                          _ownerChatReplyCtrl.clear();
+                          await _load();
+                        } else {
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(SnackBar(content: Text(err)));
+                        }
+                      },
+                child: const Icon(Icons.send_rounded),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
