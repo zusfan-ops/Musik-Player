@@ -17,6 +17,7 @@ import '../widgets/rich_content_view.dart';
 import '../widgets/store_management_sheets.dart';
 import '../widgets/track_tile.dart';
 import '../widgets/user_avatar_widget.dart';
+import 'all_stores_screen.dart';
 import 'classic_movies_screen.dart';
 import 'directories_screen.dart';
 import 'jellyfin_movies_screen.dart';
@@ -3049,6 +3050,11 @@ class _StoreDiscoveryAndAdsSectionState
                   fontWeight: FontWeight.w700,
                 ),
               ),
+            ),
+            TextButton.icon(
+              onPressed: () => AllStoresScreen.show(context),
+              icon: const Icon(Icons.store_mall_directory_rounded, size: 16),
+              label: const Text('Lihat Semua Toko'),
             ),
             IconButton(
               tooltip: 'Muat ulang toko',

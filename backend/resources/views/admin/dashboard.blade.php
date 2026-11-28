@@ -733,7 +733,7 @@
                             <td>
                                 <div style="display:flex;align-items:center;gap:10px;">
                                     @if ($ad->media_type === 'image')
-                                        <img src="{{ $ad->media_url }}" alt="{{ $ad->title }}" style="width:52px;height:36px;object-fit:cover;border-radius:6px;border:1px solid var(--border);">
+                                        <img src="{{ $ad->media_url }}" alt="{{ $ad->title }}" style="width:64px;height:42px;object-fit:contain;background:#090b10;border-radius:6px;border:1px solid var(--border);">
                                     @else
                                         <span class="pill">VIDEO</span>
                                     @endif

@@ -1955,8 +1955,7 @@ class _NativeAdCardState extends State<NativeAdCard> {
         }
       },
       child: Container(
-        width: 240,
-        margin: const EdgeInsets.only(right: 12),
+        width: double.infinity,
         decoration: BoxDecoration(
           color: AppColors.card(context),
           borderRadius: BorderRadius.circular(16),
@@ -1965,22 +1964,41 @@ class _NativeAdCardState extends State<NativeAdCard> {
         clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              height: 112,
-              width: double.infinity,
-              child: mediaType == 'video' &&
-                      _videoCtrl != null &&
-                      _videoCtrl!.value.isInitialized
-                  ? VideoPlayer(_videoCtrl!)
-                  : Image.network(
-                      mediaUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        color: AppColors.elevated(context),
-                        child: const Center(child: Icon(Icons.campaign_rounded)),
+            Flexible(
+              child: Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(minHeight: 110, maxHeight: 220),
+                color: AppColors.elevated(context),
+                child: mediaType == 'video' &&
+                        _videoCtrl != null &&
+                        _videoCtrl!.value.isInitialized
+                    ? Center(
+                        child: FittedBox(
+                          fit: BoxFit.contain,
+                          child: SizedBox(
+                            width: _videoCtrl!.value.size.width > 0
+                                ? _videoCtrl!.value.size.width
+                                : 160,
+                            height: _videoCtrl!.value.size.height > 0
+                                ? _videoCtrl!.value.size.height
+                                : 90,
+                            child: VideoPlayer(_videoCtrl!),
+                          ),
+                        ),
+                      )
+                    : Image.network(
+                        mediaUrl,
+                        width: double.infinity,
+                        height: double.infinity,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const SizedBox(
+                          height: 120,
+                          child: Center(child: Icon(Icons.campaign_rounded)),
+                        ),
                       ),
-                    ),
+              ),
             ),
             Padding(
               padding: const EdgeInsets.all(10),
