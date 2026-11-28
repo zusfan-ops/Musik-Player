@@ -14,8 +14,16 @@ class StoreJukeboxRequest extends Model
         'song_title',
         'artist_name',
         'notes',
+        'votes_count',
         'status',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'votes_count' => 'integer',
+        ];
+    }
 
     public function store(): BelongsTo
     {
