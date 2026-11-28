@@ -11,6 +11,7 @@
     <link rel="manifest" href="/mobile-manifest.webmanifest">
     <link rel="icon" type="image/png" href="/images/pwa-icon.png">
     <link rel="apple-touch-icon" href="/images/pwa-icon.png">
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
     <style>
         :root {
             --bg: #0B0F17;
@@ -61,14 +62,14 @@
             border-radius: 10px; padding: 7px 11px; font-size: 12px; font-weight: 800; cursor: pointer;
             display: none;
         }
-        .container { max-width: 760px; margin: 0 auto; padding: 14px 16px 24px; }
+        .container { max-width: 780px; margin: 0 auto; padding: 14px 16px 24px; }
         .section-title { font-size: 16px; font-weight: 900; margin: 14px 0 10px; }
         .card {
             background: var(--card); border: 1px solid var(--border);
             border-radius: 16px; padding: 14px; margin-bottom: 12px;
         }
         .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-        .grid-movies { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 12px; }
+        .grid-movies { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
         .shortcut {
             background: var(--card); border: 1px solid var(--border);
             border-radius: 14px; padding: 12px; cursor: pointer; text-align: left;
@@ -105,6 +106,9 @@
         .movie-poster {
             width: 100%; aspect-ratio: 3/4; object-fit: cover; background: var(--elevated);
         }
+        .yt-thumb {
+            width: 100%; aspect-ratio: 16/9; object-fit: cover; background: var(--elevated);
+        }
         .movie-body { padding: 9px; }
         .movie-title { font-size: 13px; font-weight: 800; line-height: 1.25; margin-bottom: 4px; }
         .movie-meta { font-size: 11px; color: var(--subtext); }
@@ -119,24 +123,24 @@
         .bottom-nav {
             position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
             background: var(--card); border-top: 1px solid var(--border);
-            display: grid; grid-template-columns: repeat(5, 1fr);
-            padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+            display: grid; grid-template-columns: repeat(6, 1fr);
+            padding: 6px 2px calc(6px + env(safe-area-inset-bottom));
         }
         .nav-item {
             background: none; border: none; color: var(--subtext);
-            display: flex; flex-direction: column; align-items: center; gap: 3px;
-            font-size: 10.5px; font-weight: 700; padding: 4px 2px; cursor: pointer;
+            display: flex; flex-direction: column; align-items: center; gap: 2px;
+            font-size: 10px; font-weight: 700; padding: 4px 2px; cursor: pointer;
         }
         .nav-item.active { color: var(--red); }
-        .nav-icon { font-size: 18px; }
+        .nav-icon { font-size: 17px; }
         .modal-backdrop {
             position: fixed; inset: 0; z-index: 60;
-            background: rgba(0,0,0,0.72); display: none;
+            background: rgba(0,0,0,0.75); display: none;
             align-items: flex-end; justify-content: center;
         }
         .modal-backdrop.open { display: flex; }
         .modal-sheet {
-            width: 100%; max-width: 640px; max-height: 88vh; overflow-y: auto;
+            width: 100%; max-width: 680px; max-height: 90vh; overflow-y: auto;
             background: var(--card); color: var(--text);
             border-radius: 20px 20px 0 0; padding: 16px;
             border-top: 1px solid var(--border);
@@ -153,6 +157,7 @@
         .row { display: flex; gap: 8px; align-items: center; }
         .muted { color: var(--subtext); font-size: 12.5px; }
         video { width: 100%; border-radius: 12px; background: #000; max-height: 55vh; }
+        iframe.yt-frame { width: 100%; aspect-ratio: 16/9; border: none; border-radius: 12px; background: #000; }
     </style>
 </head>
 <body>
@@ -175,9 +180,10 @@
 
     <nav class="bottom-nav">
         <button class="nav-item active" data-tab="home" type="button"><span class="nav-icon">&#127968;</span><span>Beranda</span></button>
+        <button class="nav-item" data-tab="cinema" type="button"><span class="nav-icon">&#127916;</span><span>Cinema</span></button>
+        <button class="nav-item" data-tab="tv" type="button"><span class="nav-icon">&#128250;</span><span>TV &amp; M3U</span></button>
+        <button class="nav-item" data-tab="youtube" type="button"><span class="nav-icon">&#9654;&#65039;</span><span>YouTube</span></button>
         <button class="nav-item" data-tab="stores" type="button"><span class="nav-icon">&#127978;</span><span>Toko</span></button>
-        <button class="nav-item" data-tab="classic" type="button"><span class="nav-icon">&#127916;</span><span>Film Klasik</span></button>
-        <button class="nav-item" data-tab="tv" type="button"><span class="nav-icon">&#128250;</span><span>TV &amp; Radio</span></button>
         <button class="nav-item" data-tab="account" type="button"><span class="nav-icon">&#128100;</span><span>Akun</span></button>
     </nav>
 
@@ -209,17 +215,32 @@
             { identifier: 'Apollo11_1969_NASA', title: 'Apollo 11: Mission Highlights', year: '1969', category: 'Dokumenter & Arsip', runtime: '28m', description: 'Arsip dokumenter resmi NASA misi Bulan.' }
         ];
 
+        let activeHls = null;
+
         let state = {
             tab: 'home',
+            cinemaMode: 'jellyfin', // 'jellyfin' | 'classic'
             token: localStorage.getItem(TOKEN_KEY) || '',
             user: null,
             announcements: [],
             stores: [],
             storeCategory: 'Semua',
+            jellyfinMovies: [],
+            jellyfinLoaded: false,
+            jellyfinQuery: '',
             classicCategory: 'Semua',
             classicQuery: '',
             archiveResults: null,
-            m3uSources: []
+            m3uPlaylists: [],
+            m3uLoaded: false,
+            selectedPlaylist: null,
+            m3uChannels: [],
+            m3uChannelQuery: '',
+            m3uLoadingChannels: false,
+            ytQuery: 'Musik Pop Indonesia Terbaru',
+            ytVideos: [],
+            ytLoaded: false,
+            ytLoading: false
         };
 
         if (localStorage.getItem(THEME_KEY) === 'light') {
@@ -264,8 +285,16 @@
         function closeModal() {
             const backdrop = document.getElementById('modalBackdrop');
             const sheet = document.getElementById('modalSheet');
-            const vids = sheet.querySelectorAll('video, audio');
-            vids.forEach((v) => { try { v.pause(); v.src = ''; } catch (_) {} });
+            if (activeHls) {
+                try { activeHls.destroy(); } catch (_) {}
+                activeHls = null;
+            }
+            sheet.querySelectorAll('video, audio').forEach((v) => {
+                try { v.pause(); v.src = ''; } catch (_) {}
+            });
+            sheet.querySelectorAll('iframe').forEach((f) => {
+                try { f.src = 'about:blank'; } catch (_) {}
+            });
             backdrop.classList.remove('open');
             sheet.innerHTML = '';
         }
@@ -279,7 +308,6 @@
             localStorage.setItem(THEME_KEY, document.body.classList.contains('light') ? 'light' : 'dark');
         });
 
-        // PWA Install Prompt
         let deferredPrompt = null;
         const installBtn = document.getElementById('pwaInstallBtn');
         window.addEventListener('beforeinstallprompt', (e) => {
@@ -303,12 +331,61 @@
             btn.addEventListener('click', () => switchTab(btn.dataset.tab));
         });
 
-        function switchTab(tab) {
+        function switchTab(tab, subMode) {
             state.tab = tab;
+            if (subMode) state.cinemaMode = subMode;
             document.querySelectorAll('.nav-item').forEach((b) => {
                 b.classList.toggle('active', b.dataset.tab === tab);
             });
+            if (tab === 'cinema' && !state.jellyfinLoaded) loadJellyfinMovies();
+            if (tab === 'tv' && !state.m3uLoaded) loadM3uPlaylists();
+            if (tab === 'youtube' && !state.ytLoaded) searchYoutube(state.ytQuery);
             render();
+        }
+
+        async function loadJellyfinMovies() {
+            const res = await api('/pwa/jellyfin/movies');
+            state.jellyfinLoaded = true;
+            if (res.ok && Array.isArray(res.data.data)) {
+                state.jellyfinMovies = res.data.data;
+            }
+            if (state.tab === 'cinema' || state.tab === 'home') render();
+        }
+
+        async function loadM3uPlaylists() {
+            const res = await api('/pwa/m3u-playlists');
+            state.m3uLoaded = true;
+            if (res.ok && Array.isArray(res.data.data)) {
+                state.m3uPlaylists = res.data.data;
+            }
+            if (state.tab === 'tv' || state.tab === 'home') render();
+        }
+
+        async function openPlaylistChannels(pl) {
+            state.selectedPlaylist = pl;
+            state.m3uChannels = [];
+            state.m3uChannelQuery = '';
+            state.m3uLoadingChannels = true;
+            render();
+            const res = await api('/pwa/m3u-channels?id=' + encodeURIComponent(pl.id));
+            state.m3uLoadingChannels = false;
+            if (res.ok && Array.isArray(res.data.data)) {
+                state.m3uChannels = res.data.data;
+            }
+            render();
+        }
+
+        async function searchYoutube(q) {
+            state.ytQuery = q;
+            state.ytLoading = true;
+            state.ytLoaded = true;
+            if (state.tab === 'youtube') render();
+            const res = await api('/pwa/youtube/search?q=' + encodeURIComponent(q));
+            state.ytLoading = false;
+            if (res.ok && Array.isArray(res.data.data)) {
+                state.ytVideos = res.data.data;
+            }
+            if (state.tab === 'youtube') render();
         }
 
         async function bootstrap() {
@@ -320,15 +397,14 @@
                     localStorage.removeItem(TOKEN_KEY);
                 }
             }
-            const [ann, stores, m3u] = await Promise.all([
+            const [ann, stores] = await Promise.all([
                 api('/announcements'),
                 api('/stores/discover'),
-                api('/m3u-sources')
+                loadJellyfinMovies(),
+                loadM3uPlaylists()
             ]);
             if (ann.ok && Array.isArray(ann.data.data)) state.announcements = ann.data.data;
             if (stores.ok && Array.isArray(stores.data.data)) state.stores = stores.data.data;
-            if (m3u.ok && Array.isArray(m3u.data.data)) state.m3uSources = m3u.data.data;
-            else if (m3u.ok && Array.isArray(m3u.data.sources)) state.m3uSources = m3u.data.sources;
             render();
         }
 
@@ -336,23 +412,26 @@
             const root = document.getElementById('appRoot');
             root.innerHTML = '';
             if (state.tab === 'home') renderHome(root);
-            else if (state.tab === 'stores') renderStores(root);
-            else if (state.tab === 'classic') renderClassic(root);
+            else if (state.tab === 'cinema') renderCinema(root);
             else if (state.tab === 'tv') renderTv(root);
+            else if (state.tab === 'youtube') renderYoutube(root);
+            else if (state.tab === 'stores') renderStores(root);
             else if (state.tab === 'account') renderAccount(root);
         }
 
         function renderHome(root) {
             const hero = el('div', { class: 'card' });
             hero.appendChild(el('div', { class: 'shortcut-title' }, state.user ? 'Halo, ' + state.user.name : 'Selamat Datang di MediaCenter Mobile'));
-            hero.appendChild(el('div', { class: 'muted', style: 'margin-top:4px;' }, 'Akses toko lokal, chat pemilik toko, Film Klasik Public Domain, dan Live TV langsung dari browser HP Anda.'));
+            hero.appendChild(el('div', { class: 'muted', style: 'margin-top:4px;' }, 'Nikmati Hallsem Cinema (Jellyfin), Playlist TV & M3U, YouTube, Film Klasik, serta Toko & Chat langsung di browser HP.'));
             root.appendChild(hero);
 
             const grid = el('div', { class: 'grid-2' });
             const shortcuts = [
+                ['Hallsem Cinema', (state.jellyfinMovies.length || 0) + ' film Jellyfin', () => switchTab('cinema', 'jellyfin')],
+                ['Film Klasik', CURATED_CLASSICS.length + '+ film public domain', () => switchTab('cinema', 'classic')],
+                ['Playlist TV & M3U', state.m3uPlaylists.length + ' playlist siap putar', () => switchTab('tv')],
+                ['YouTube', 'Cari & putar video musik', () => switchTab('youtube')],
                 ['Toko & Chat', state.stores.length + ' toko aktif', () => switchTab('stores')],
-                ['Film Klasik', CURATED_CLASSICS.length + '+ film public domain', () => switchTab('classic')],
-                ['TV & Radio M3U', state.m3uSources.length + ' sumber channel', () => switchTab('tv')],
                 ['Akun Cloud', state.user ? state.user.email : 'Login / Daftar Akun', () => switchTab('account')]
             ];
             shortcuts.forEach(([t, s, fn]) => {
@@ -374,6 +453,368 @@
                     root.appendChild(c);
                 });
             }
+        }
+
+        function renderCinema(root) {
+            const subChips = el('div', { class: 'chips', style: 'margin-top:4px;' });
+            [
+                ['jellyfin', 'Hallsem Cinema (Jellyfin)'],
+                ['classic', 'Film Klasik (Public Domain)']
+            ].forEach(([mode, label]) => {
+                subChips.appendChild(el('button', {
+                    class: 'chip' + (state.cinemaMode === mode ? ' active' : ''),
+                    type: 'button',
+                    onClick: () => { state.cinemaMode = mode; render(); }
+                }, label));
+            });
+            root.appendChild(subChips);
+
+            if (state.cinemaMode === 'jellyfin') {
+                renderJellyfin(root);
+            } else {
+                renderClassic(root);
+            }
+        }
+
+        function renderJellyfin(root) {
+            root.appendChild(el('div', { class: 'section-title' }, 'Hallsem Cinema • Film Jellyfin'));
+            const qInput = el('input', { class: 'input', type: 'search', placeholder: 'Cari judul atau genre film Jellyfin...', value: state.jellyfinQuery });
+            qInput.addEventListener('input', (e) => {
+                state.jellyfinQuery = e.target.value;
+                render();
+            });
+            root.appendChild(qInput);
+
+            if (!state.jellyfinLoaded) {
+                root.appendChild(el('div', { class: 'card muted' }, 'Memuat katalog film dari Hallsem Cinema...'));
+                return;
+            }
+            const q = state.jellyfinQuery.trim().toLowerCase();
+            const list = state.jellyfinMovies.filter((m) => {
+                if (!q) return true;
+                return (m.title || '').toLowerCase().includes(q) ||
+                    (m.genres || []).join(' ').toLowerCase().includes(q);
+            });
+            if (!list.length) {
+                root.appendChild(el('div', { class: 'card muted' }, 'Film Jellyfin tidak ditemukan atau server sedang sibuk.'));
+                return;
+            }
+
+            const grid = el('div', { class: 'grid-movies' });
+            list.forEach((m) => {
+                const card = el('div', { class: 'movie-card', onClick: () => openJellyfinPlayer(m) });
+                card.appendChild(el('img', {
+                    class: 'movie-poster',
+                    src: m.poster_url,
+                    alt: m.title,
+                    loading: 'lazy'
+                }));
+                const body = el('div', { class: 'movie-body' });
+                body.appendChild(el('div', { class: 'movie-title' }, m.title));
+                body.appendChild(el('div', { class: 'movie-meta' }, [m.year, m.runtime].filter(Boolean).join(' • ') || 'Hallsem Cinema'));
+                card.appendChild(body);
+                grid.appendChild(card);
+            });
+            root.appendChild(grid);
+        }
+
+        function openJellyfinPlayer(movie) {
+            openModal((sheet) => {
+                const head = el('div', { class: 'row', style: 'justify-content:space-between; margin-bottom:10px;' });
+                head.appendChild(el('div', { class: 'shortcut-title', style: 'font-size:16px;' }, movie.title));
+                head.appendChild(el('button', { class: 'icon-btn', type: 'button', onClick: closeModal }, 'Tutup'));
+                sheet.appendChild(head);
+
+                const videoEl = el('video', {
+                    controls: '',
+                    playsinline: '',
+                    poster: movie.poster_url,
+                    src: movie.stream_url
+                });
+                sheet.appendChild(videoEl);
+                videoEl.play().catch(() => {});
+
+                const metaText = [movie.year, movie.runtime, (movie.genres || []).join(', ')].filter(Boolean).join(' • ');
+                if (metaText) sheet.appendChild(el('div', { class: 'muted', style: 'margin-top:8px; font-weight:700;' }, metaText));
+                if (movie.overview) sheet.appendChild(el('div', { class: 'muted', style: 'margin-top:6px;' }, movie.overview));
+            });
+        }
+
+        function renderClassic(root) {
+            root.appendChild(el('div', { class: 'section-title' }, 'Film Klasik (Public Domain)'));
+            const searchRow = el('div', { class: 'row', style: 'margin-bottom:10px;' });
+            const qInput = el('input', { class: 'input', type: 'search', placeholder: 'Cari film klasik...', value: state.classicQuery, style: 'margin-bottom:0;' });
+            qInput.addEventListener('input', (e) => {
+                state.classicQuery = e.target.value;
+                if (!state.classicQuery.trim()) state.archiveResults = null;
+            });
+            const searchBtn = el('button', {
+                class: 'btn', type: 'button',
+                onClick: async () => {
+                    const q = state.classicQuery.trim();
+                    if (!q) { state.archiveResults = null; render(); return; }
+                    searchBtn.disabled = true;
+                    searchBtn.textContent = '...';
+                    const rawQ = '(' + q.replace(/["():]/g, ' ') + ') AND collection:(feature_films) AND mediatype:(movies) NOT subject:(adult OR exploitation OR erotica)';
+                    const url = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(rawQ) + '&fl[]=identifier,title,year,description,runtime&sort[]=downloads+desc&rows=18&page=1&output=json';
+                    try {
+                        const r = await fetch(url);
+                        const j = await r.json();
+                        const docs = (j.response && j.response.docs) || [];
+                        state.archiveResults = docs.map((d) => ({
+                            identifier: d.identifier,
+                            title: d.title || d.identifier,
+                            year: d.year ? String(d.year) : '',
+                            category: state.classicCategory === 'Semua' ? 'Arsip Publik' : state.classicCategory,
+                            runtime: d.runtime ? String(d.runtime) : '',
+                            description: Array.isArray(d.description) ? d.description.join(' ') : (d.description || '')
+                        }));
+                    } catch (_) {
+                        state.archiveResults = [];
+                    }
+                    render();
+                }
+            }, 'Cari');
+            searchRow.appendChild(qInput);
+            searchRow.appendChild(searchBtn);
+            root.appendChild(searchRow);
+
+            const chips = el('div', { class: 'chips' });
+            CLASSIC_CATEGORIES.forEach((cat) => {
+                chips.appendChild(el('button', {
+                    class: 'chip' + (state.classicCategory === cat ? ' active' : ''),
+                    type: 'button',
+                    onClick: () => { state.classicCategory = cat; state.archiveResults = null; render(); }
+                }, cat));
+            });
+            root.appendChild(chips);
+
+            const list = state.archiveResults || CURATED_CLASSICS.filter((m) => {
+                const catOk = state.classicCategory === 'Semua' || m.category === state.classicCategory;
+                const q = state.classicQuery.trim().toLowerCase();
+                return catOk && (!q || m.title.toLowerCase().includes(q) || m.description.toLowerCase().includes(q));
+            });
+
+            if (!list.length) {
+                root.appendChild(el('div', { class: 'card muted' }, 'Tidak ada film ditemukan.'));
+                return;
+            }
+
+            const grid = el('div', { class: 'grid-movies' });
+            list.forEach((m) => {
+                const card = el('div', { class: 'movie-card', onClick: () => openClassicPlayer(m) });
+                card.appendChild(el('img', {
+                    class: 'movie-poster',
+                    src: 'https://archive.org/services/img/' + encodeURIComponent(m.identifier),
+                    alt: m.title,
+                    loading: 'lazy'
+                }));
+                const body = el('div', { class: 'movie-body' });
+                body.appendChild(el('div', { class: 'movie-title' }, m.title));
+                body.appendChild(el('div', { class: 'movie-meta' }, [m.year, m.category].filter(Boolean).join(' • ')));
+                card.appendChild(body);
+                grid.appendChild(card);
+            });
+            root.appendChild(grid);
+        }
+
+        function openClassicPlayer(movie) {
+            openModal(async (sheet) => {
+                const head = el('div', { class: 'row', style: 'justify-content:space-between; margin-bottom:10px;' });
+                head.appendChild(el('div', { class: 'shortcut-title', style: 'font-size:16px;' }, movie.title));
+                head.appendChild(el('button', { class: 'icon-btn', type: 'button', onClick: closeModal }, 'Tutup'));
+                sheet.appendChild(head);
+
+                const statusEl = el('div', { class: 'muted', style: 'margin-bottom:10px;' }, 'Menyiapkan video MP4 dari Internet Archive...');
+                sheet.appendChild(statusEl);
+                const videoEl = el('video', { controls: '', playsinline: '', poster: 'https://archive.org/services/img/' + encodeURIComponent(movie.identifier) });
+                sheet.appendChild(videoEl);
+                if (movie.description) {
+                    sheet.appendChild(el('div', { class: 'muted', style: 'margin-top:10px;' }, movie.description.replace(/<[^>]*>/g, '')));
+                }
+
+                try {
+                    const res = await fetch('https://archive.org/metadata/' + encodeURIComponent(movie.identifier));
+                    const meta = await res.json();
+                    const files = Array.isArray(meta.files) ? meta.files : [];
+                    const mp4 = files.find((f) => (f.name || '').toLowerCase().endsWith('.mp4') && ((f.format || '').toLowerCase().includes('h.264') || (f.format || '').toLowerCase().includes('mpeg4')))
+                        || files.find((f) => (f.name || '').toLowerCase().endsWith('.mp4'));
+                    if (!mp4) {
+                        statusEl.textContent = 'File MP4 tidak tersedia untuk judul ini.';
+                        return;
+                    }
+                    const streamUrl = 'https://archive.org/download/' + encodeURIComponent(movie.identifier) + '/' + mp4.name.split('/').map(encodeURIComponent).join('/');
+                    statusEl.textContent = [movie.year, movie.runtime, 'Public Domain'].filter(Boolean).join(' • ');
+                    videoEl.src = streamUrl;
+                    videoEl.play().catch(() => {});
+                } catch (_) {
+                    statusEl.textContent = 'Gagal memuat stream video.';
+                }
+            });
+        }
+
+        function renderTv(root) {
+            if (state.selectedPlaylist) {
+                const head = el('div', { class: 'row', style: 'justify-content:space-between; margin-bottom:10px;' });
+                head.appendChild(el('button', {
+                    class: 'icon-btn', type: 'button',
+                    onClick: () => { state.selectedPlaylist = null; state.m3uChannels = []; render(); }
+                }, '← Daftar Playlist'));
+                head.appendChild(el('div', { class: 'shortcut-title' }, state.selectedPlaylist.name));
+                root.appendChild(head);
+
+                const qInput = el('input', { class: 'input', type: 'search', placeholder: 'Cari channel TV / Radio...', value: state.m3uChannelQuery });
+                qInput.addEventListener('input', (e) => {
+                    state.m3uChannelQuery = e.target.value;
+                    render();
+                });
+                root.appendChild(qInput);
+
+                if (state.m3uLoadingChannels) {
+                    root.appendChild(el('div', { class: 'card muted' }, 'Memuat daftar channel M3U...'));
+                    return;
+                }
+                const q = state.m3uChannelQuery.trim().toLowerCase();
+                const channels = state.m3uChannels.filter((ch) => !q || (ch.title || '').toLowerCase().includes(q) || (ch.group || '').toLowerCase().includes(q));
+                if (!channels.length) {
+                    root.appendChild(el('div', { class: 'card muted' }, 'Channel tidak ditemukan di playlist ini.'));
+                    return;
+                }
+                channels.forEach((ch) => {
+                    const c = el('div', { class: 'card', style: 'cursor:pointer; padding:11px 14px;', onClick: () => openM3uPlayer(ch) });
+                    const row = el('div', { class: 'row', style: 'justify-content:space-between;' });
+                    const left = el('div');
+                    left.appendChild(el('div', { class: 'shortcut-title' }, ch.title));
+                    left.appendChild(el('div', { class: 'muted' }, ch.group || 'Live Stream'));
+                    row.appendChild(left);
+                    row.appendChild(el('span', { class: 'badge' }, 'PUTAR'));
+                    c.appendChild(row);
+                    root.appendChild(c);
+                });
+                return;
+            }
+
+            root.appendChild(el('div', { class: 'section-title' }, 'Playlist TV, CCTV & Radio (M3U)'));
+            if (!state.m3uLoaded) {
+                root.appendChild(el('div', { class: 'card muted' }, 'Memuat playlist M3U...'));
+                return;
+            }
+            if (!state.m3uPlaylists.length) {
+                root.appendChild(el('div', { class: 'card muted' }, 'Belum ada playlist M3U tersedia.'));
+                return;
+            }
+            state.m3uPlaylists.forEach((pl) => {
+                const c = el('div', { class: 'card', style: 'cursor:pointer;', onClick: () => openPlaylistChannels(pl) });
+                const top = el('div', { class: 'row', style: 'justify-content:space-between;' });
+                top.appendChild(el('div', { class: 'shortcut-title' }, pl.name));
+                top.appendChild(el('span', { class: 'badge' }, pl.category || 'M3U'));
+                c.appendChild(top);
+                c.appendChild(el('div', { class: 'muted', style: 'margin-top:4px;' }, 'Ketuk untuk melihat dan memutar daftar channel.'));
+                root.appendChild(c);
+            });
+        }
+
+        function openM3uPlayer(channel) {
+            openModal((sheet) => {
+                const head = el('div', { class: 'row', style: 'justify-content:space-between; margin-bottom:10px;' });
+                head.appendChild(el('div', { class: 'shortcut-title', style: 'font-size:16px;' }, channel.title));
+                head.appendChild(el('button', { class: 'icon-btn', type: 'button', onClick: closeModal }, 'Tutup'));
+                sheet.appendChild(head);
+
+                const statusEl = el('div', { class: 'muted', style: 'margin-bottom:8px;' }, channel.group || 'Live Stream');
+                sheet.appendChild(statusEl);
+
+                const videoEl = el('video', { controls: '', playsinline: '' });
+                sheet.appendChild(videoEl);
+
+                const streamUrl = channel.url;
+                if (streamUrl.toLowerCase().includes('.m3u8') && window.Hls && window.Hls.isSupported()) {
+                    activeHls = new window.Hls();
+                    activeHls.loadSource(streamUrl);
+                    activeHls.attachMedia(videoEl);
+                    activeHls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+                        videoEl.play().catch(() => {});
+                    });
+                    activeHls.on(window.Hls.Events.ERROR, (_, data) => {
+                        if (data && data.fatal) {
+                            statusEl.textContent = 'Stream gagal dimuat di browser (kemungkinan terblokir CORS/HTTP oleh sumber channel).';
+                        }
+                    });
+                } else {
+                    videoEl.src = streamUrl;
+                    videoEl.play().catch(() => {});
+                }
+            });
+        }
+
+        function renderYoutube(root) {
+            root.appendChild(el('div', { class: 'section-title' }, 'YouTube Musik & Video'));
+            const searchRow = el('div', { class: 'row', style: 'margin-bottom:10px;' });
+            const qInput = el('input', { class: 'input', type: 'search', placeholder: 'Cari lagu, band, atau video YouTube...', value: state.ytQuery, style: 'margin-bottom:0;' });
+            qInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') searchYoutube(qInput.value.trim() || state.ytQuery);
+            });
+            const goBtn = el('button', {
+                class: 'btn', type: 'button',
+                onClick: () => searchYoutube(qInput.value.trim() || state.ytQuery)
+            }, 'Cari');
+            searchRow.appendChild(qInput);
+            searchRow.appendChild(goBtn);
+            root.appendChild(searchRow);
+
+            const topicChips = el('div', { class: 'chips' });
+            ['Musik Pop Indonesia Terbaru', 'Dream Theater Live', 'Metallica', 'Lo-Fi Chill Beats', 'Rock Classic Hits'].forEach((t) => {
+                topicChips.appendChild(el('button', {
+                    class: 'chip' + (state.ytQuery === t ? ' active' : ''),
+                    type: 'button',
+                    onClick: () => searchYoutube(t)
+                }, t));
+            });
+            root.appendChild(topicChips);
+
+            if (state.ytLoading) {
+                root.appendChild(el('div', { class: 'card muted' }, 'Mencari video YouTube...'));
+                return;
+            }
+            if (!state.ytVideos.length) {
+                root.appendChild(el('div', { class: 'card muted' }, 'Belum ada hasil YouTube. Coba kata kunci lain.'));
+                return;
+            }
+
+            const grid = el('div', { class: 'grid-movies' });
+            state.ytVideos.forEach((v) => {
+                const card = el('div', { class: 'movie-card', onClick: () => openYoutubePlayer(v) });
+                card.appendChild(el('img', {
+                    class: 'yt-thumb',
+                    src: v.thumbnail,
+                    alt: v.title,
+                    loading: 'lazy'
+                }));
+                const body = el('div', { class: 'movie-body' });
+                body.appendChild(el('div', { class: 'movie-title' }, v.title));
+                body.appendChild(el('div', { class: 'movie-meta' }, [v.author, v.duration].filter(Boolean).join(' • ')));
+                card.appendChild(body);
+                grid.appendChild(card);
+            });
+            root.appendChild(grid);
+        }
+
+        function openYoutubePlayer(video) {
+            openModal((sheet) => {
+                const head = el('div', { class: 'row', style: 'justify-content:space-between; margin-bottom:10px;' });
+                head.appendChild(el('div', { class: 'shortcut-title', style: 'font-size:15px;' }, video.title));
+                head.appendChild(el('button', { class: 'icon-btn', type: 'button', onClick: closeModal }, 'Tutup'));
+                sheet.appendChild(head);
+
+                const frame = el('iframe', {
+                    class: 'yt-frame',
+                    src: 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(video.video_id) + '?autoplay=1&rel=0',
+                    allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
+                    allowfullscreen: ''
+                });
+                sheet.appendChild(frame);
+                sheet.appendChild(el('div', { class: 'muted', style: 'margin-top:8px;' }, [video.author, video.duration].filter(Boolean).join(' • ')));
+            });
         }
 
         function renderStores(root) {
@@ -492,133 +933,6 @@
                 formRow.appendChild(msgInput);
                 formRow.appendChild(sendBtn);
                 sheet.appendChild(formRow);
-            });
-        }
-
-        function renderClassic(root) {
-            root.appendChild(el('div', { class: 'section-title' }, 'Film Klasik (Public Domain)'));
-            const searchRow = el('div', { class: 'row', style: 'margin-bottom:10px;' });
-            const qInput = el('input', { class: 'input', type: 'search', placeholder: 'Cari film klasik...', value: state.classicQuery, style: 'margin-bottom:0;' });
-            qInput.addEventListener('input', (e) => {
-                state.classicQuery = e.target.value;
-                if (!state.classicQuery.trim()) state.archiveResults = null;
-            });
-            const searchBtn = el('button', {
-                class: 'btn', type: 'button',
-                onClick: async () => {
-                    const q = state.classicQuery.trim();
-                    if (!q) { state.archiveResults = null; render(); return; }
-                    searchBtn.disabled = true;
-                    searchBtn.textContent = '...';
-                    const rawQ = '(' + q.replace(/["():]/g, ' ') + ') AND collection:(feature_films) AND mediatype:(movies) NOT subject:(adult OR exploitation OR erotica)';
-                    const url = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(rawQ) + '&fl[]=identifier,title,year,description,runtime&sort[]=downloads+desc&rows=18&page=1&output=json';
-                    try {
-                        const r = await fetch(url);
-                        const j = await r.json();
-                        const docs = (j.response && j.response.docs) || [];
-                        state.archiveResults = docs.map((d) => ({
-                            identifier: d.identifier,
-                            title: d.title || d.identifier,
-                            year: d.year ? String(d.year) : '',
-                            category: state.classicCategory === 'Semua' ? 'Arsip Publik' : state.classicCategory,
-                            runtime: d.runtime ? String(d.runtime) : '',
-                            description: Array.isArray(d.description) ? d.description.join(' ') : (d.description || '')
-                        }));
-                    } catch (_) {
-                        state.archiveResults = [];
-                    }
-                    render();
-                }
-            }, 'Cari');
-            searchRow.appendChild(qInput);
-            searchRow.appendChild(searchBtn);
-            root.appendChild(searchRow);
-
-            const chips = el('div', { class: 'chips' });
-            CLASSIC_CATEGORIES.forEach((cat) => {
-                chips.appendChild(el('button', {
-                    class: 'chip' + (state.classicCategory === cat ? ' active' : ''),
-                    type: 'button',
-                    onClick: () => { state.classicCategory = cat; state.archiveResults = null; render(); }
-                }, cat));
-            });
-            root.appendChild(chips);
-
-            const list = state.archiveResults || CURATED_CLASSICS.filter((m) => {
-                const catOk = state.classicCategory === 'Semua' || m.category === state.classicCategory;
-                const q = state.classicQuery.trim().toLowerCase();
-                return catOk && (!q || m.title.toLowerCase().includes(q) || m.description.toLowerCase().includes(q));
-            });
-
-            if (!list.length) {
-                root.appendChild(el('div', { class: 'card muted' }, 'Tidak ada film ditemukan.'));
-                return;
-            }
-
-            const grid = el('div', { class: 'grid-movies' });
-            list.forEach((m) => {
-                const card = el('div', { class: 'movie-card', onClick: () => openClassicPlayer(m) });
-                card.appendChild(el('img', {
-                    class: 'movie-poster',
-                    src: 'https://archive.org/services/img/' + encodeURIComponent(m.identifier),
-                    alt: m.title,
-                    loading: 'lazy'
-                }));
-                const body = el('div', { class: 'movie-body' });
-                body.appendChild(el('div', { class: 'movie-title' }, m.title));
-                body.appendChild(el('div', { class: 'movie-meta' }, [m.year, m.category].filter(Boolean).join(' • ')));
-                card.appendChild(body);
-                grid.appendChild(card);
-            });
-            root.appendChild(grid);
-        }
-
-        function openClassicPlayer(movie) {
-            openModal(async (sheet) => {
-                const head = el('div', { class: 'row', style: 'justify-content:space-between; margin-bottom:10px;' });
-                head.appendChild(el('div', { class: 'shortcut-title', style: 'font-size:16px;' }, movie.title));
-                head.appendChild(el('button', { class: 'icon-btn', type: 'button', onClick: closeModal }, 'Tutup'));
-                sheet.appendChild(head);
-
-                const statusEl = el('div', { class: 'muted', style: 'margin-bottom:10px;' }, 'Menyiapkan video MP4 dari Internet Archive...');
-                sheet.appendChild(statusEl);
-                const videoEl = el('video', { controls: '', playsinline: '', poster: 'https://archive.org/services/img/' + encodeURIComponent(movie.identifier) });
-                sheet.appendChild(videoEl);
-                if (movie.description) {
-                    sheet.appendChild(el('div', { class: 'muted', style: 'margin-top:10px;' }, movie.description.replace(/<[^>]*>/g, '')));
-                }
-
-                try {
-                    const res = await fetch('https://archive.org/metadata/' + encodeURIComponent(movie.identifier));
-                    const meta = await res.json();
-                    const files = Array.isArray(meta.files) ? meta.files : [];
-                    const mp4 = files.find((f) => (f.name || '').toLowerCase().endsWith('.mp4') && ((f.format || '').toLowerCase().includes('h.264') || (f.format || '').toLowerCase().includes('mpeg4')))
-                        || files.find((f) => (f.name || '').toLowerCase().endsWith('.mp4'));
-                    if (!mp4) {
-                        statusEl.textContent = 'File MP4 tidak tersedia untuk judul ini.';
-                        return;
-                    }
-                    const streamUrl = 'https://archive.org/download/' + encodeURIComponent(movie.identifier) + '/' + mp4.name.split('/').map(encodeURIComponent).join('/');
-                    statusEl.textContent = [movie.year, movie.runtime, 'Public Domain'].filter(Boolean).join(' • ');
-                    videoEl.src = streamUrl;
-                    videoEl.play().catch(() => {});
-                } catch (_) {
-                    statusEl.textContent = 'Gagal memuat stream video.';
-                }
-            });
-        }
-
-        function renderTv(root) {
-            root.appendChild(el('div', { class: 'section-title' }, 'Sumber TV & Radio M3U'));
-            if (!state.m3uSources.length) {
-                root.appendChild(el('div', { class: 'card muted' }, 'Belum ada sumber M3U publik tersedia.'));
-                return;
-            }
-            state.m3uSources.forEach((src) => {
-                const c = el('div', { class: 'card' });
-                c.appendChild(el('div', { class: 'shortcut-title' }, src.name || src.title || 'Playlist M3U'));
-                c.appendChild(el('div', { class: 'muted', style: 'margin-top:4px;' }, (src.description || 'Playlist IPTV & Radio M3U') + ' • Gunakan aplikasi Android/Desktop untuk pemutaran IPTV lengkap.'));
-                root.appendChild(c);
             });
         }
 

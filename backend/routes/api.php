@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AnalyticsController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\FeedbackController;
 use App\Http\Controllers\Api\V1\PublicController;
+use App\Http\Controllers\Api\V1\PwaMediaController;
 use App\Http\Controllers\Api\V1\StoreApiController;
 use App\Http\Controllers\Api\V1\SyncController;
 use Illuminate\Support\Facades\Route;
@@ -17,6 +18,15 @@ Route::prefix('v1')->group(function () {
     Route::get('/m3u-sources', [PublicController::class, 'm3uSources']);
     Route::get('/m3u-sources/{m3uSource}/download', [PublicController::class, 'downloadM3uSource'])
         ->name('api.v1.m3u-sources.download');
+
+    Route::prefix('pwa')->middleware('throttle:api')->group(function () {
+        Route::get('/jellyfin/movies', [PwaMediaController::class, 'jellyfinMovies']);
+        Route::get('/jellyfin/image/{itemId}', [PwaMediaController::class, 'jellyfinImage']);
+        Route::get('/jellyfin/stream/{itemId}', [PwaMediaController::class, 'jellyfinStream']);
+        Route::get('/m3u-playlists', [PwaMediaController::class, 'm3uPlaylists']);
+        Route::get('/m3u-channels', [PwaMediaController::class, 'm3uChannels']);
+        Route::get('/youtube/search', [PwaMediaController::class, 'youtubeSearch']);
+    });
 
     Route::get('/stores/discover', [StoreApiController::class, 'discover']);
     Route::get('/stores/{slug}', [StoreApiController::class, 'show']);

@@ -26,6 +26,7 @@ class _NewTubeScreenState extends State<NewTubeScreen>
   List<NewTubePlaylistItem> _playlists = const [];
   bool _isSearching = false;
   bool _defaultVideoMode = false;
+  bool _controlsExpanded = true;
   String _activeTab = 'Semua'; // Semua | Video | Shorts | Playlist
   String? _loadingItemId;
   String? _error;
@@ -316,6 +317,18 @@ class _NewTubeScreenState extends State<NewTubeScreen>
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: _controlsExpanded
+                ? 'Sembunyikan Pencarian & Filter'
+                : 'Tampilkan Pencarian & Filter',
+            icon: Icon(
+              _controlsExpanded
+                  ? Icons.keyboard_arrow_up_rounded
+                  : Icons.search_rounded,
+            ),
+            onPressed: () =>
+                setState(() => _controlsExpanded = !_controlsExpanded),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: Container(
@@ -353,126 +366,141 @@ class _NewTubeScreenState extends State<NewTubeScreen>
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-            child: TextField(
-              controller: _searchCtrl,
-              textInputAction: TextInputAction.search,
-              onSubmitted: _runSearch,
-              decoration: InputDecoration(
-                hintText: 'Cari lagu, band, atau tempel link playlist YouTube...',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: 'Tempel Link YouTube',
-                      icon: Icon(
-                        Icons.content_paste_rounded,
-                        size: 20,
-                        color: AppColors.subtext(context),
-                      ),
-                      onPressed: () async {
-                        final clip = await Clipboard.getData('text/plain');
-                        if (!mounted) return;
-                        final text = clip?.text?.trim() ?? '';
-                        if (text.isNotEmpty) {
-                          _searchCtrl.text = text;
-                          await _runSearch(text);
-                        }
-                      },
-                    ),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.arrow_forward_rounded,
-                        color: AppColors.spotifyGreen,
-                      ),
-                      onPressed: () => _runSearch(_searchCtrl.text),
-                    ),
-                  ],
-                ),
-                filled: true,
-                fillColor: AppColors.elevated(context),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide(
-                    color: Colors.black.withValues(alpha: 0.12),
-                  ),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide(
-                    color: Colors.black.withValues(alpha: 0.10),
-                  ),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: const BorderSide(
-                    color: AppColors.netflixRed,
-                    width: 1.5,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          SizedBox(
-            height: 36,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              scrollDirection: Axis.horizontal,
-              itemCount: _quickQueries.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (_, i) {
-                final q = _quickQueries[i];
-                return ActionChip(
-                  label: Text(q, style: const TextStyle(fontSize: 11.5)),
-                  onPressed: () {
-                    _searchCtrl.text = q;
-                    _runSearch(q);
-                  },
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
+          AnimatedCrossFade(
+            duration: const Duration(milliseconds: 220),
+            crossFadeState: _controlsExpanded
+                ? CrossFadeState.showFirst
+                : CrossFadeState.showSecond,
+            secondChild: const SizedBox(width: double.infinity, height: 0),
+            firstChild: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                for (final tab in [
-                  ('Semua', 'Semua'),
-                  ('Video', 'Lagu & Video (${_results.length})'),
-                  ('Shorts', 'Shorts (${_shorts.length})'),
-                  ('Playlist', 'Playlist (${_playlists.length})'),
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(
-                        tab.$2,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: _activeTab == tab.$1
-                              ? FontWeight.w700
-                              : FontWeight.w600,
-                          color: _activeTab == tab.$1
-                              ? Colors.white
-                              : Theme.of(context).colorScheme.onSurface,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                  child: TextField(
+                    controller: _searchCtrl,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: _runSearch,
+                    decoration: InputDecoration(
+                      hintText:
+                          'Cari lagu, band, atau tempel link playlist YouTube...',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Tempel Link YouTube',
+                            icon: Icon(
+                              Icons.content_paste_rounded,
+                              size: 20,
+                              color: AppColors.subtext(context),
+                            ),
+                            onPressed: () async {
+                              final clip =
+                                  await Clipboard.getData('text/plain');
+                              if (!mounted) return;
+                              final text = clip?.text?.trim() ?? '';
+                              if (text.isNotEmpty) {
+                                _searchCtrl.text = text;
+                                await _runSearch(text);
+                              }
+                            },
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.arrow_forward_rounded,
+                              color: AppColors.spotifyGreen,
+                            ),
+                            onPressed: () => _runSearch(_searchCtrl.text),
+                          ),
+                        ],
+                      ),
+                      filled: true,
+                      fillColor: AppColors.elevated(context),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide(
+                          color: Colors.black.withValues(alpha: 0.12),
                         ),
                       ),
-                      selected: _activeTab == tab.$1,
-                      onSelected: (_) => setState(() => _activeTab = tab.$1),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide(
+                          color: Colors.black.withValues(alpha: 0.10),
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: const BorderSide(
+                          color: AppColors.netflixRed,
+                          width: 1.5,
+                        ),
+                      ),
                     ),
                   ),
+                ),
+                SizedBox(
+                  height: 36,
+                  child: ListView.separated(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _quickQueries.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) {
+                      final q = _quickQueries[i];
+                      return ActionChip(
+                        label: Text(q, style: const TextStyle(fontSize: 11.5)),
+                        onPressed: () {
+                          _searchCtrl.text = q;
+                          _runSearch(q);
+                        },
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      for (final tab in [
+                        ('Semua', 'Semua'),
+                        ('Video', 'Lagu & Video (${_results.length})'),
+                        ('Shorts', 'Shorts (${_shorts.length})'),
+                        ('Playlist', 'Playlist (${_playlists.length})'),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(
+                              tab.$2,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: _activeTab == tab.$1
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: _activeTab == tab.$1
+                                    ? Colors.white
+                                    : Theme.of(context).colorScheme.onSurface,
+                              ),
+                            ),
+                            selected: _activeTab == tab.$1,
+                            onSelected: (_) =>
+                                setState(() => _activeTab = tab.$1),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
               ],
             ),
           ),
-          const SizedBox(height: 6),
           if (_isSearching)
             const LinearProgressIndicator(color: AppColors.netflixRed),
           Consumer<MusicProvider>(
