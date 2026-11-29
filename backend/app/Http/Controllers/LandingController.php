@@ -27,7 +27,7 @@ class LandingController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function resolveLatestRelease(): array
+    public function resolveLatestRelease(): array
     {
         $cached = Cache::get('landing_github_latest_release');
         if (is_array($cached) && !empty($cached['groups'])) {

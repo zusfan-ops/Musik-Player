@@ -44,9 +44,26 @@ class StorefrontController extends Controller
         $rawTable = trim((string) $request->query('meja', ''));
         $selectedTable = preg_replace('/[^a-zA-Z0-9\-]/', '', $rawTable) ?: '';
 
+        $isAndroid = str_contains(strtolower((string) $request->userAgent()), 'android');
+        $androidRelease = null;
+        if ($isAndroid) {
+            $release = app(LandingController::class)->resolveLatestRelease();
+            $mobileApks = $release['groups']['android_mobile'] ?? [];
+            $primaryApk = is_array($mobileApks) && isset($mobileApks[0]) ? $mobileApks[0] : null;
+            $androidRelease = [
+                'version' => (string) ($release['version'] ?? ''),
+                'download_url' => (string) ($primaryApk['url'] ?? $release['html_url'] ?? LandingController::GITHUB_RELEASES_URL . '/latest'),
+                'file_name' => (string) ($primaryApk['name'] ?? 'M3UMusik-Android.apk'),
+                'size' => (string) ($primaryApk['size'] ?? ''),
+                'html_url' => (string) ($release['html_url'] ?? LandingController::GITHUB_RELEASES_URL . '/latest'),
+            ];
+        }
+
         return view('storefront', [
             'store' => $store,
             'selectedTable' => $selectedTable,
+            'isAndroid' => $isAndroid,
+            'androidRelease' => $androidRelease,
         ]);
     }
 

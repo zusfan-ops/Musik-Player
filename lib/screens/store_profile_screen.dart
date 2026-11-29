@@ -6,10 +6,18 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../models/music_models.dart';
 import '../services/backend_api_service.dart';
+import '../services/lyrics_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/backend_cloud_section.dart';
 import '../widgets/store_management_sheets.dart';
+
+/// Returns true only for store categories that support live music / karaoke menu (`resto`, `coffeeshop`).
+bool isKaraokeMenuSupportedStore(String storeType) {
+  final normalized = storeType.trim().toLowerCase();
+  return normalized == 'resto' || normalized == 'coffeeshop';
+}
 
 /// Shopee-style Store Profile page showing full store info, interactive map location,
 /// all products with search & category filters, table booking (coffeeshop),
@@ -848,6 +856,88 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
     );
   }
 
+  Widget _buildStoreKaraokeCard(
+    BuildContext context, {
+    required Color cardColor,
+    required Color borderColor,
+    required Color subtextColor,
+  }) {
+    final title = _store['now_playing_title']?.toString().trim() ?? '';
+    final artist = _store['now_playing_artist']?.toString().trim() ?? '';
+    final hasSong = title.isNotEmpty;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: const Color(0xFF0284C7).withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.mic_rounded,
+              color: Color(0xFF38BDF8),
+              size: 24,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Karaoke Lagu Toko',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  hasSong
+                      ? (artist.isNotEmpty ? '$title — $artist' : title)
+                      : 'Belum ada lagu yang sedang diputar toko.',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: subtextColor),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Refresh Lagu Toko',
+            onPressed: _loadFullStore,
+            icon: const Icon(Icons.refresh_rounded, size: 20),
+          ),
+          const SizedBox(width: 4),
+          FilledButton.icon(
+            onPressed: hasSong
+                ? () {
+                    showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (_) => _StoreKaraokeSheet(
+                        storeName: _store['name']?.toString() ?? 'Toko',
+                        title: title,
+                        artist: artist,
+                      ),
+                    );
+                  }
+                : null,
+            icon: const Icon(Icons.lyrics_rounded, size: 17),
+            label: const Text('Karaoke'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _openBuyerChat({String? prefillMessage}) async {
     if (!_isLoggedIn) {
       await showCloudAuthDialog(
@@ -1170,6 +1260,16 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
             ),
 
             const SizedBox(height: 16),
+
+            if (isKaraokeMenuSupportedStore(storeType)) ...[
+              _buildStoreKaraokeCard(
+                context,
+                cardColor: cardColor,
+                borderColor: borderColor,
+                subtextColor: subtextColor,
+              ),
+              const SizedBox(height: 16),
+            ],
 
             // Search & Category Filter
             TextField(
@@ -1777,6 +1877,269 @@ class _BuyerStoreChatSheetState extends State<_BuyerStoreChatSheet> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StoreKaraokeSheet extends StatefulWidget {
+  const _StoreKaraokeSheet({
+    required this.storeName,
+    required this.title,
+    required this.artist,
+  });
+
+  final String storeName;
+  final String title;
+  final String artist;
+
+  @override
+  State<_StoreKaraokeSheet> createState() => _StoreKaraokeSheetState();
+}
+
+class _StoreKaraokeSheetState extends State<_StoreKaraokeSheet> {
+  final ScrollController _scrollCtrl = ScrollController();
+  List<LyricLine> _lines = const [];
+  bool _loading = true;
+  bool _playing = true;
+  Duration _elapsed = Duration.zero;
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLyrics();
+    _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (!mounted || !_playing || _lines.isEmpty) return;
+      setState(() {
+        _elapsed += const Duration(milliseconds: 250);
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadLyrics() async {
+    setState(() => _loading = true);
+    final track = TrackItem(
+      id: 'store_karaoke_${widget.title}_${widget.artist}',
+      title: widget.title,
+      artist: widget.artist,
+      album: widget.storeName,
+      sourceType: TrackSourceType.remoteStream,
+      pathOrUrl: '',
+      directoryPath: '',
+      directoryName: widget.storeName,
+    );
+    var lines = await LyricsService.loadLyricsForTrack(track);
+    if (lines.isEmpty) {
+      lines = await LyricsService.fetchAndCacheOnlineLyrics(track);
+    }
+    if (!mounted) return;
+    setState(() {
+      _lines = lines;
+      _loading = false;
+    });
+  }
+
+  void _shiftElapsed(Duration delta) {
+    final next = _elapsed + delta;
+    setState(() {
+      _elapsed = next.isNegative ? Duration.zero : next;
+    });
+  }
+
+  String _fmtDuration(Duration d) {
+    final m = d.inMinutes.toString().padLeft(2, '0');
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bgColor = AppColors.card(context);
+    final textColor = AppColors.text(context);
+    final subtextColor = AppColors.subtext(context);
+    final activeIdx = LyricsService.activeLineIndex(_lines, _elapsed);
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.78,
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
+            child: Row(
+              children: [
+                const Icon(Icons.mic_rounded, color: Color(0xFF38BDF8)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: textColor,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+                      Text(
+                        '${widget.artist.isNotEmpty ? widget.artist : widget.storeName} • Karaoke Toko',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: subtextColor, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Tutup',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _lines.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.lyrics_outlined,
+                                size: 44,
+                                color: subtextColor,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                'Lirik untuk lagu ini belum tersedia.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: textColor,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              OutlinedButton.icon(
+                                onPressed: _loadLyrics,
+                                icon: const Icon(Icons.refresh_rounded, size: 18),
+                                label: const Text('Muat Ulang Lirik'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: _scrollCtrl,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 16,
+                        ),
+                        itemCount: _lines.length,
+                        itemBuilder: (context, idx) {
+                          final line = _lines[idx];
+                          final isActive = idx == activeIdx;
+                          return InkWell(
+                            onTap: () => setState(() => _elapsed = line.timestamp),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 8,
+                                horizontal: 10,
+                              ),
+                              child: Text(
+                                line.text,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: isActive ? 18 : 14.5,
+                                  fontWeight: isActive
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                  color: isActive
+                                      ? const Color(0xFF38BDF8)
+                                      : subtextColor,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+          ),
+          if (_lines.isNotEmpty)
+            SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: AppColors.highlight(context)),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      _fmtDuration(_elapsed),
+                      style: TextStyle(
+                        color: subtextColor,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: () =>
+                              _shiftElapsed(const Duration(seconds: -1)),
+                          child: const Text('-1s'),
+                        ),
+                        IconButton(
+                          tooltip: _playing ? 'Jeda Lirik' : 'Lanjutkan Lirik',
+                          onPressed: () => setState(() => _playing = !_playing),
+                          icon: Icon(
+                            _playing
+                                ? Icons.pause_circle_filled_rounded
+                                : Icons.play_circle_filled_rounded,
+                            size: 34,
+                            color: const Color(0xFF38BDF8),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              _shiftElapsed(const Duration(seconds: 1)),
+                          child: const Text('+1s'),
+                        ),
+                        IconButton(
+                          tooltip: 'Ulang dari Awal',
+                          onPressed: () =>
+                              setState(() => _elapsed = Duration.zero),
+                          icon: const Icon(Icons.replay_rounded, size: 20),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );

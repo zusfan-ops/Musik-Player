@@ -36,6 +36,26 @@
 </head>
 <body>
 <div class="wrap">
+    @if (!empty($isAndroid) && !empty($androidRelease))
+        <div id="android-app-banner" class="section-card" style="background:linear-gradient(135deg, rgba(29,185,84,.16), rgba(56,189,248,.12));border-color:rgba(29,185,84,.45);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;">
+            <div style="flex:1;min-width:220px;">
+                <div style="font-size:11px;font-weight:800;letter-spacing:.04em;color:#4ade80;text-transform:uppercase;">Aplikasi Android MediaCenter {{ $androidRelease['version'] }}</div>
+                <div style="font-weight:800;font-size:15px;margin:2px 0 4px;">Install Aplikasi Android untuk Pengalaman Lebih Lengkap</div>
+                <div class="meta" style="font-size:12.5px;">
+                    Pesan menu lebih cepat, ikuti lirik karaoke lagu yang sedang diputar toko, dan akses pemutar musik langsung dari HP Android Anda.
+                </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;min-width:190px;">
+                <a href="{{ $androidRelease['download_url'] }}" target="_blank" rel="noopener noreferrer" style="display:inline-block;text-align:center;background:var(--green);color:#06120a;font-weight:800;font-size:13.5px;padding:10px 14px;border-radius:10px;text-decoration:none;">
+                    Download APK {{ $androidRelease['version'] }}@if(!empty($androidRelease['size'])) ({{ $androidRelease['size'] }})@endif
+                </a>
+                <a href="{{ $androidRelease['html_url'] }}" target="_blank" rel="noopener noreferrer" class="map-link" style="text-align:center;font-size:11.5px;">
+                    Lihat Rilis di GitHub
+                </a>
+            </div>
+        </div>
+    @endif
+
     <div class="hero">
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
             <span class="badge">{{ strtoupper($store->store_type) }}</span>
