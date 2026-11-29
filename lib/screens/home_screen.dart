@@ -3049,17 +3049,14 @@ class _StoreDiscoveryAndAdsSectionState
             Expanded(
               child: Text(
                 'Toko & Rekomendasi Pilihan',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: textColor,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-            ),
-            TextButton.icon(
-              onPressed: () => AllStoresScreen.show(context),
-              icon: const Icon(Icons.store_mall_directory_rounded, size: 16),
-              label: const Text('Lihat Semua Toko'),
             ),
             IconButton(
               tooltip: 'Muat ulang toko',
@@ -3069,6 +3066,28 @@ class _StoreDiscoveryAndAdsSectionState
             ),
           ],
         ),
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: () => AllStoresScreen.show(context),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              side: BorderSide(color: borderColor),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            icon: const Icon(Icons.store_mall_directory_rounded, size: 15),
+            label: const Text(
+              'Lihat Semua Toko',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
