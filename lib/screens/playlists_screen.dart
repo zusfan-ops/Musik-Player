@@ -6,6 +6,7 @@ import '../models/music_models.dart';
 import '../providers/music_provider.dart';
 import '../services/backend_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/store_management_sheets.dart';
 import '../widgets/track_tile.dart';
 import 'm3u_video_player_screen.dart';
 
@@ -366,6 +367,9 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
       ),
       body: CustomScrollView(
         slivers: [
+          const SliverToBoxAdapter(
+            child: PlacementAdBanner(placement: 'tv_feed'),
+          ),
           // Dual Source Action Cards (File TV + Link URL TV)
           SliverToBoxAdapter(
             child: Padding(

@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart' as mk;
+import 'package:media_kit_video/media_kit_video.dart' as mkv;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
@@ -11,7 +13,6 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:video_player/video_player.dart';
 
 import '../models/finance_models.dart';
 import '../providers/finance_provider.dart';
@@ -1914,30 +1915,171 @@ class NativeAdCard extends StatefulWidget {
 }
 
 class _NativeAdCardState extends State<NativeAdCard> {
-  VideoPlayerController? _videoCtrl;
+  mk.Player? _thumbPlayer;
+  mkv.VideoController? _thumbController;
+  StreamSubscription<int?>? _thumbWidthSub;
+  bool _thumbReady = false;
 
   @override
   void initState() {
     super.initState();
     final mediaType = widget.ad['media_type']?.toString() ?? 'image';
     final url = widget.ad['media_url']?.toString() ?? '';
-    if (mediaType == 'video' && url.startsWith('http')) {
-      _videoCtrl = VideoPlayerController.networkUrl(Uri.parse(url))
-        ..setLooping(true)
-        ..setVolume(0)
-        ..initialize().then((_) {
-          if (mounted) {
-            _videoCtrl?.play();
-            setState(() {});
-          }
-        }).catchError((_) {});
+    final thumbUrl = widget.ad['thumbnail_url']?.toString() ?? '';
+    if (mediaType == 'video' &&
+        !thumbUrl.startsWith('http') &&
+        url.startsWith('http') &&
+        MusicProvider.isMediaKitInitialized) {
+      _initVideoThumbnail(url);
+    }
+  }
+
+  Future<void> _initVideoThumbnail(String url) async {
+    try {
+      final player = mk.Player(
+        configuration: const mk.PlayerConfiguration(title: 'Ad Thumbnail'),
+      );
+      final controller = mkv.VideoController(player);
+      _thumbPlayer = player;
+      _thumbController = controller;
+      await player.setVolume(0);
+      if (!mounted) return;
+      _thumbWidthSub = player.stream.width.listen((w) {
+        if ((w ?? 0) > 0 && mounted && !_thumbReady) {
+          setState(() => _thumbReady = true);
+        }
+      });
+      await player.open(mk.Media(url), play: false);
+    } catch (_) {
+      // Fallback to poster placeholder if native player is unavailable.
     }
   }
 
   @override
   void dispose() {
-    _videoCtrl?.dispose();
+    unawaited(_thumbWidthSub?.cancel());
+    unawaited(_thumbPlayer?.dispose());
     super.dispose();
+  }
+
+  void _handleAdTap(int adId, String mediaType, String mediaUrl) {
+    if (adId > 0) {
+      unawaited(BackendApiService.instance.trackAdClick(adId));
+    }
+    if (mediaType == 'video' && mediaUrl.isNotEmpty) {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => _VideoAdPopupDialog(ad: widget.ad),
+      );
+    }
+  }
+
+  Widget _buildVideoThumbnail(
+    BuildContext context,
+    String mediaUrl,
+    String thumbUrl,
+  ) {
+    Widget basePreview;
+    if (thumbUrl.startsWith('http')) {
+      basePreview = Image.network(
+        thumbUrl,
+        width: double.infinity,
+        height: double.infinity,
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => _buildVideoPosterFallback(context),
+      );
+    } else if (_thumbReady && _thumbController != null) {
+      basePreview = mkv.Video(
+        controller: _thumbController!,
+        controls: mkv.NoVideoControls,
+        fit: BoxFit.contain,
+      );
+    } else {
+      basePreview = _buildVideoPosterFallback(context);
+    }
+
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Positioned.fill(child: basePreview),
+        Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.65),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.85),
+              width: 1.5,
+            ),
+          ),
+          child: const Icon(
+            Icons.play_arrow_rounded,
+            color: Colors.white,
+            size: 30,
+          ),
+        ),
+        Positioned(
+          top: 8,
+          left: 8,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.videocam_rounded, color: Colors.white, size: 12),
+                SizedBox(width: 4),
+                Text(
+                  'VIDEO',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVideoPosterFallback(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      height: 150,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppColors.elevated(context),
+            AppColors.card(context),
+          ],
+        ),
+      ),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text(
+            'Ketuk untuk putar video iklan',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.subtext(context),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -1945,15 +2087,12 @@ class _NativeAdCardState extends State<NativeAdCard> {
     final title = widget.ad['title']?.toString() ?? '';
     final desc = widget.ad['description']?.toString() ?? '';
     final mediaUrl = widget.ad['media_url']?.toString() ?? '';
+    final thumbUrl = widget.ad['thumbnail_url']?.toString() ?? '';
     final mediaType = widget.ad['media_type']?.toString() ?? 'image';
     final adId = (widget.ad['id'] as num?)?.toInt() ?? 0;
 
     return GestureDetector(
-      onTap: () {
-        if (adId > 0) {
-          unawaited(BackendApiService.instance.trackAdClick(adId));
-        }
-      },
+      onTap: () => _handleAdTap(adId, mediaType, mediaUrl),
       child: Container(
         width: double.infinity,
         decoration: BoxDecoration(
@@ -1971,23 +2110,8 @@ class _NativeAdCardState extends State<NativeAdCard> {
                 width: double.infinity,
                 constraints: const BoxConstraints(minHeight: 110, maxHeight: 220),
                 color: AppColors.elevated(context),
-                child: mediaType == 'video' &&
-                        _videoCtrl != null &&
-                        _videoCtrl!.value.isInitialized
-                    ? Center(
-                        child: FittedBox(
-                          fit: BoxFit.contain,
-                          child: SizedBox(
-                            width: _videoCtrl!.value.size.width > 0
-                                ? _videoCtrl!.value.size.width
-                                : 160,
-                            height: _videoCtrl!.value.size.height > 0
-                                ? _videoCtrl!.value.size.height
-                                : 90,
-                            child: VideoPlayer(_videoCtrl!),
-                          ),
-                        ),
-                      )
+                child: mediaType == 'video'
+                    ? _buildVideoThumbnail(context, mediaUrl, thumbUrl)
                     : Image.network(
                         mediaUrl,
                         width: double.infinity,
@@ -2029,6 +2153,260 @@ class _NativeAdCardState extends State<NativeAdCard> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VideoAdPopupDialog extends StatefulWidget {
+  final Map<String, dynamic> ad;
+
+  const _VideoAdPopupDialog({required this.ad});
+
+  @override
+  State<_VideoAdPopupDialog> createState() => _VideoAdPopupDialogState();
+}
+
+class _VideoAdPopupDialogState extends State<_VideoAdPopupDialog> {
+  mk.Player? _player;
+  mkv.VideoController? _controller;
+  StreamSubscription<String>? _errorSub;
+  StreamSubscription<int?>? _widthSub;
+  bool _isReady = false;
+  String? _errorMsg;
+
+  @override
+  void initState() {
+    super.initState();
+    _startPlayback();
+  }
+
+  Future<void> _startPlayback() async {
+    final url = widget.ad['media_url']?.toString() ?? '';
+    if (!url.startsWith('http')) {
+      setState(() => _errorMsg = 'URL video iklan tidak valid.');
+      return;
+    }
+    if (!MusicProvider.isMediaKitInitialized) {
+      setState(() => _errorMsg = 'Pemutar video belum siap di perangkat ini.');
+      return;
+    }
+    setState(() {
+      _isReady = false;
+      _errorMsg = null;
+    });
+    try {
+      await _errorSub?.cancel();
+      await _widthSub?.cancel();
+      await _player?.dispose();
+      if (!mounted) return;
+
+      final player = mk.Player(
+        configuration: const mk.PlayerConfiguration(title: 'Video Iklan'),
+      );
+      final controller = mkv.VideoController(player);
+      _player = player;
+      _controller = controller;
+
+      _widthSub = player.stream.width.listen((w) {
+        if ((w ?? 0) > 0 && mounted && !_isReady) {
+          setState(() => _isReady = true);
+        }
+      });
+      _errorSub = player.stream.error.listen((err) {
+        if (err.isNotEmpty && mounted) {
+          setState(() => _errorMsg = err);
+        }
+      });
+
+      await player.setPlaylistMode(mk.PlaylistMode.single);
+      await player.open(mk.Media(url), play: true);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _errorMsg = 'Gagal memutar video: $e');
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_errorSub?.cancel());
+    unawaited(_widthSub?.cancel());
+    unawaited(_player?.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.ad['title']?.toString() ?? 'Iklan Video';
+    final desc = widget.ad['description']?.toString() ?? '';
+
+    return Dialog(
+      backgroundColor: AppColors.card(context),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppColors.spotifyGreen.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      'Disponsori',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.spotifyGreen,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Container(
+                color: Colors.black,
+                child: _errorMsg != null
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: Colors.white70,
+                                size: 36,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                _errorMsg!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              FilledButton.icon(
+                                onPressed: _startPlayback,
+                                icon: const Icon(Icons.refresh_rounded, size: 18),
+                                label: const Text('Coba Lagi'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          if (_controller != null)
+                            mkv.Video(
+                              controller: _controller!,
+                              controls: mkv.AdaptiveVideoControls,
+                              fit: BoxFit.contain,
+                            ),
+                          if (!_isReady)
+                            const CircularProgressIndicator(color: Colors.white),
+                        ],
+                      ),
+              ),
+            ),
+            if (desc.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Text(
+                  desc,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.subtext(context),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Fetches and renders active approved ads strictly for a single [placement].
+class PlacementAdBanner extends StatefulWidget {
+  final String placement;
+  final EdgeInsetsGeometry padding;
+
+  const PlacementAdBanner({
+    super.key,
+    required this.placement,
+    this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 8),
+  });
+
+  @override
+  State<PlacementAdBanner> createState() => _PlacementAdBannerState();
+}
+
+class _PlacementAdBannerState extends State<PlacementAdBanner> {
+  List<Map<String, dynamic>> _ads = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final list = await BackendApiService.instance.fetchNativeAds(
+      placement: widget.placement,
+    );
+    if (!mounted) return;
+    setState(() => _ads = list);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_ads.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: widget.padding,
+      child: SizedBox(
+        height: 236,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: _ads.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 12),
+          itemBuilder: (_, idx) => SizedBox(
+            width: 300,
+            child: NativeAdCard(ad: _ads[idx]),
+          ),
         ),
       ),
     );

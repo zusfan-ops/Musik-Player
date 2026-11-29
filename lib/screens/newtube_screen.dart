@@ -8,6 +8,7 @@ import '../models/music_models.dart';
 import '../providers/music_provider.dart';
 import '../services/newtube_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/store_management_sheets.dart';
 import 'm3u_video_player_screen.dart';
 
 class NewTubeScreen extends StatefulWidget {
@@ -733,6 +734,10 @@ class _NewTubeScreenState extends State<NewTubeScreen>
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 6, 16, 120),
                     children: [
+                      const PlacementAdBanner(
+                        placement: 'youtube_feed',
+                        padding: EdgeInsets.only(bottom: 10),
+                      ),
                       if (showPlaylists && _playlists.isNotEmpty) ...[
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),

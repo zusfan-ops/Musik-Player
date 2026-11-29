@@ -63,6 +63,7 @@ class MusicProvider extends ChangeNotifier {
   static const MethodChannel _widgetChannel =
       MethodChannel('com.musikm3u.player/media_store');
   static bool _mediaKitInitialized = false;
+  static bool get isMediaKitInitialized => _mediaKitInitialized;
   static void markMediaKitInitialized() => _mediaKitInitialized = true;
 
   final bool autoScanOnInit;

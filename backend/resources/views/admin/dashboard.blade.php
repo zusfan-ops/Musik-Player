@@ -701,10 +701,15 @@
                             <option value="image">Image (Banner / Poster)</option>
                             <option value="video">Video (MP4 / WebM / MOV)</option>
                         </select>
-                        <select name="placement">
-                            <option value="home_feed">Home Feed (Disisipkan antar card)</option>
-                            <option value="store_feed">Store Feed</option>
+                        <select name="placement" id="ad-placement-select">
+                            @foreach (\App\Models\AdCampaign::PLACEMENTS as $plKey => $plLabel)
+                                @php $spec = \App\Models\AdCampaign::PLACEMENT_IMAGE_SPECS[$plKey] ?? '1200 × 675 px (16:9)'; @endphp
+                                <option value="{{ $plKey }}" data-spec="{{ $spec }}">{{ $plLabel }} — {{ $spec }}</option>
+                            @endforeach
                         </select>
+                    </div>
+                    <div id="ad-placement-spec-hint" style="margin:6px 0 8px;padding:8px 12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border);font-size:12px;color:var(--muted);">
+                        Ukuran gambar ideal: <strong id="ad-placement-spec-value" style="color:var(--text);">1200 × 675 px (Rasio 16:9, max 25MB)</strong> &bull; Format disarankan: JPG / PNG / WebP (tanpa teks terlalu mepet ke tepi).
                     </div>
                     <div style="margin:8px 0;">
                         <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;">
@@ -951,6 +956,19 @@
                 };
                 srcSel.addEventListener('change', toggleInputs);
                 toggleInputs();
+            }
+
+            const adSel = document.getElementById('ad-placement-select');
+            const adSpecVal = document.getElementById('ad-placement-spec-value');
+            if (adSel && adSpecVal) {
+                const syncAdSpec = () => {
+                    const opt = adSel.options[adSel.selectedIndex];
+                    if (opt && opt.dataset.spec) {
+                        adSpecVal.textContent = opt.dataset.spec;
+                    }
+                };
+                adSel.addEventListener('change', syncAdSpec);
+                syncAdSpec();
             }
         })();
     </script>

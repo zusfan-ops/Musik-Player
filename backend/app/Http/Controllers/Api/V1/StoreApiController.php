@@ -106,7 +106,8 @@ class StoreApiController extends Controller
     public function ads(Request $request): JsonResponse
     {
         $placement = $request->query('placement', 'home_feed');
-        if (!in_array($placement, ['home_feed', 'store_feed', 'all'], true)) {
+        $allowedPlacements = [...array_keys(AdCampaign::PLACEMENTS), 'all'];
+        if (!in_array($placement, $allowedPlacements, true)) {
             $placement = 'home_feed';
         }
 
@@ -638,7 +639,7 @@ class StoreApiController extends Controller
             'media_type' => ['required', 'in:image,video'],
             'media_file' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,gif,mp4,webm,mov', 'extensions:jpg,jpeg,png,webp,gif,mp4,webm,mov', 'max:25600'],
             'media_url' => ['nullable', 'required_without:media_file', 'url:http,https', 'max:1024'],
-            'placement' => ['sometimes', 'in:home_feed,store_feed'],
+            'placement' => ['sometimes', 'in:' . implode(',', array_keys(AdCampaign::PLACEMENTS))],
         ]);
 
         $mediaUrl = $data['media_url'] ?? '';

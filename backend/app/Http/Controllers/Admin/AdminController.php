@@ -227,7 +227,7 @@ class AdminController extends Controller
         $adEvents24h = $adEvents7d->where('occurred_at', '>=', now()->subDay());
 
         $adByPlacement = [];
-        foreach (['home_feed', 'store_feed'] as $pl) {
+        foreach (array_keys(AdCampaign::PLACEMENTS) as $pl) {
             $plAds = $ads->where('placement', $pl);
             $imp = (int) $plAds->sum('impressions_count');
             $clk = (int) $plAds->sum('clicks_count');
@@ -704,7 +704,7 @@ class AdminController extends Controller
             'media_file' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,gif,mp4,webm,mov', 'extensions:jpg,jpeg,png,webp,gif,mp4,webm,mov', 'max:25600'],
             'media_url' => ['nullable', 'required_without:media_file', 'url:http,https', 'max:1024'],
             'target_url' => ['nullable', 'url:http,https', 'max:1024'],
-            'placement' => ['required', 'in:home_feed,store_feed'],
+            'placement' => ['required', 'in:' . implode(',', array_keys(AdCampaign::PLACEMENTS))],
         ]);
 
         $mediaUrl = $data['media_url'] ?? '';

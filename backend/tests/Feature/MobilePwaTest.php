@@ -103,6 +103,9 @@ class MobilePwaTest extends TestCase
             ->assertOk()
             ->assertSee('announcement-editor')
             ->assertSee('release-notes-editor')
+            ->assertSee('ad-placement-select')
+            ->assertSee('1200 × 675 px')
+            ->assertSee('1080 × 600 px')
             ->assertSee('quill');
 
         $this->actingAs($admin)
@@ -131,9 +134,27 @@ class MobilePwaTest extends TestCase
             'approval_status' => 'approved',
         ]);
 
-        $this->getJson('/api/v1/ads?placement=all')
+        AdCampaign::create([
+            'title' => 'Promo Cinema',
+            'media_type' => 'image',
+            'media_url' => 'https://mediacenter.ordr.my.id/uploads/ads/cinema.png',
+            'placement' => 'jellyfin_cinema',
+            'is_active' => true,
+            'approval_status' => 'approved',
+        ]);
+
+        $this->getJson('/api/v1/ads?placement=store_feed')
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.title', 'Yuk buka toko');
+
+        $this->getJson('/api/v1/ads?placement=jellyfin_cinema')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.title', 'Promo Cinema');
+
+        $this->getJson('/api/v1/ads?placement=all')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
     }
 }

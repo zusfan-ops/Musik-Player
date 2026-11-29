@@ -730,7 +730,12 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
         ],
 
-        // Full-width proportional Store Discovery & Native Ads (Desktop & Mobile)
+        // Dedicated Home Feed Ads (placement: home_feed)
+        const SliverToBoxAdapter(
+          child: PlacementAdBanner(placement: 'home_feed'),
+        ),
+
+        // Full-width proportional Store Discovery & Store Feed Ads (placement: store_feed)
         const SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
@@ -2979,7 +2984,7 @@ class _StoreDiscoveryAndAdsSectionState
           storeType: _filterType.isEmpty ? null : _filterType,
           onlyOpen: _onlyOpen,
         ),
-        BackendApiService.instance.fetchNativeAds(placement: 'all'),
+        BackendApiService.instance.fetchNativeAds(placement: 'store_feed'),
       ]);
       if (!mounted) return;
       setState(() {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/music_models.dart';
 import '../services/classic_movies_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/store_management_sheets.dart';
 import 'm3u_video_player_screen.dart';
 
 class ClassicMoviesScreen extends StatefulWidget {
@@ -447,6 +448,10 @@ class _ClassicMoviesScreenState extends State<ClassicMoviesScreen> {
           ),
 
           const SizedBox(height: 6),
+          const PlacementAdBanner(
+            placement: 'classic_movies',
+            padding: EdgeInsets.fromLTRB(16, 2, 16, 8),
+          ),
 
           // Movie Grid
           Expanded(

@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../models/music_models.dart';
 import '../providers/music_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/store_management_sheets.dart';
 import '../widgets/track_tile.dart';
 
 class DirectoriesScreen extends StatefulWidget {
@@ -74,6 +75,9 @@ class _DirectoriesScreenState extends State<DirectoriesScreen> {
       ),
       body: CustomScrollView(
         slivers: [
+          const SliverToBoxAdapter(
+            child: PlacementAdBanner(placement: 'music_feed'),
+          ),
           // Action Bar + Search Input
           SliverToBoxAdapter(
             child: Padding(

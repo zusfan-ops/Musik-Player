@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/jellyfin_profile_models.dart';
 import '../providers/profile_jellyfin_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/store_management_sheets.dart';
 import '../widgets/user_avatar_widget.dart';
 import 'jellyfin_movie_player_screen.dart';
 import 'jellyfin_music_tv_section.dart';
@@ -221,6 +222,9 @@ class _JellyfinMoviesScreenState extends State<JellyfinMoviesScreen> {
       ),
       body: CustomScrollView(
         slivers: [
+          const SliverToBoxAdapter(
+            child: PlacementAdBanner(placement: 'jellyfin_cinema'),
+          ),
           if (jf.errorMessage != null)
             SliverToBoxAdapter(
               child: Container(

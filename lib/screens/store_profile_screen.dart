@@ -1501,6 +1501,11 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                   );
                 },
               ),
+            const SizedBox(height: 12),
+            const PlacementAdBanner(
+              placement: 'storefront',
+              padding: EdgeInsets.zero,
+            ),
           ],
         ),
       ),
