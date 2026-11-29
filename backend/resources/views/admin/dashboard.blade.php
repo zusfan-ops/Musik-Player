@@ -435,7 +435,7 @@
                     <h2 style="margin-bottom:4px;">Retensi Event Analitik ({{ $analyticsSummary['retention_days'] ?? 90 }} Hari)</h2>
                     <div style="font-size:12.5px;color:var(--muted);">Pembersihan otomatis berjalan setiap hari pukul 02:30. Anda juga dapat menjalankan pembersihan manual.</div>
                 </div>
-                <form method="POST" action="{{ route('admin.analytics.prune') }}">
+                <form method="POST" action="{{ route('admin.analytics.prune') }}" data-confirm="Yakin hapus event analitik lama sekarang?">
                     @csrf
                     <button class="btn-sec" type="submit">Hapus Event Lama Sekarang</button>
                 </form>
@@ -529,7 +529,7 @@
                                         <form style="display:inline" method="POST" action="{{ route('admin.m3u-sources.rollback', [$src, $prevVer]) }}">@csrf<button class="btn-sec" type="submit">Rollback v{{ $prevVer->version_number }}</button></form>
         @endif
         @endif
-                                <form style="display:inline" method="POST" action="{{ route('admin.m3u-sources.delete', $src) }}">@csrf @method('DELETE')<button class="btn" type="submit">Hapus</button></form>
+                                <form style="display:inline" method="POST" action="{{ route('admin.m3u-sources.delete', $src) }}" data-confirm="Yakin hapus sumber M3U {{ $src->name }}?">@csrf @method('DELETE')<button class="btn" type="submit">Hapus</button></form>
                             </td>
                         </tr>
                     @empty
@@ -565,7 +565,7 @@
                             <td>{{ $a->title }}</td><td>{{ $a->type }}</td><td>{{ $a->is_active ? 'Aktif' : 'Nonaktif' }}</td>
                             <td>
                                 <form style="display:inline" method="POST" action="{{ route('admin.announcements.toggle', $a) }}">@csrf<button class="btn-sec" type="submit">Toggle</button></form>
-                                <form style="display:inline" method="POST" action="{{ route('admin.announcements.delete', $a) }}">@csrf @method('DELETE')<button class="btn" type="submit">Hapus</button></form>
+                                <form style="display:inline" method="POST" action="{{ route('admin.announcements.delete', $a) }}" data-confirm="Yakin hapus pengumuman ini?">@csrf @method('DELETE')<button class="btn" type="submit">Hapus</button></form>
                             </td>
                         </tr>
                     @endforeach
@@ -595,16 +595,92 @@
             <div class="card">
                 <h2>Daftar Rilis ({{ $releases->count() }})</h2>
                 <table>
-                    <thead><tr><th>Versi</th><th>Build</th><th>Platform</th><th>ABI</th><th>URL</th></tr></thead>
+                    <thead><tr><th>Versi</th><th>Build</th><th>Platform</th><th>ABI</th><th>Status</th><th>URL</th><th>Aksi</th></tr></thead>
                     <tbody>
-                    @foreach ($releases as $rel)
+                    @forelse ($releases as $rel)
                         <tr>
-                            <td>{{ $rel->version }}</td><td>{{ $rel->build_number }}</td><td>{{ $rel->platform }}</td><td>{{ $rel->abi }}</td>
-                            <td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ $rel->download_url }}</td>
+                            <td>
+                                <strong>{{ $rel->version }}</strong>
+                                @if ($rel->min_supported_version)
+                                    <div style="font-size:11px;color:var(--muted);">Min: {{ $rel->min_supported_version }}{{ $rel->enforce_min_version ? ' (Wajib)' : '' }}</div>
+                                @endif
+                            </td>
+                            <td>{{ $rel->build_number }}</td>
+                            <td>{{ $rel->platform }}</td>
+                            <td>{{ $rel->abi }}</td>
+                            <td>
+                                @if ($rel->is_active)
+                                    <span class="pill" style="border-color:var(--green);color:#4ade80;">Aktif</span>
+                                @else
+                                    <span class="pill" style="border-color:var(--accent);color:#ff8086;">Nonaktif</span>
+                                @endif
+                            </td>
+                            <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ $rel->download_url }}</td>
+                            <td style="white-space:nowrap;">
+                                <button
+                                    type="button"
+                                    class="btn-sec btn-edit-release"
+                                    style="padding:4px 8px;font-size:11px;"
+                                    data-action="{{ route('admin.releases.update', $rel) }}"
+                                    data-version="{{ $rel->version }}"
+                                    data-build="{{ $rel->build_number }}"
+                                    data-platform="{{ $rel->platform }}"
+                                    data-abi="{{ $rel->abi }}"
+                                    data-url="{{ $rel->download_url }}"
+                                    data-min-version="{{ $rel->min_supported_version ?? '' }}"
+                                    data-enforce="{{ $rel->enforce_min_version ? '1' : '0' }}"
+                                    data-checksum="{{ $rel->checksum_sha256 ?? '' }}"
+                                    data-notes="{{ strip_tags($rel->release_notes ?? '') }}"
+                                >Edit</button>
+                                <form style="display:inline" method="POST" action="{{ route('admin.releases.toggle', $rel) }}">
+                                    @csrf
+                                    <button class="btn-sec" type="submit" style="padding:4px 8px;font-size:11px;">{{ $rel->is_active ? 'Nonaktifkan' : 'Aktifkan' }}</button>
+                                </form>
+                                <form style="display:inline" method="POST" action="{{ route('admin.releases.delete', $rel) }}" data-confirm="Yakin hapus rilis {{ $rel->version }} ({{ $rel->platform }})?">
+                                    @csrf @method('DELETE')
+                                    <button class="btn" type="submit" style="padding:4px 8px;font-size:11px;">Hapus</button>
+                                </form>
+                            </td>
                         </tr>
-                    @endforeach
+                    @empty
+                        <tr><td colspan="7" style="color:var(--muted);">Belum ada metadata rilis.</td></tr>
+                    @endforelse
                     </tbody>
                 </table>
+            </div>
+
+            <div id="release-edit-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.68);z-index:90;align-items:center;justify-content:center;padding:16px;">
+                <div class="card" style="width:100%;max-width:560px;margin:0;position:relative;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                        <h2 style="margin:0;">Edit Metadata Rilis</h2>
+                        <button type="button" id="release-edit-close" class="btn-sec" style="padding:4px 10px;">Tutup</button>
+                    </div>
+                    <form id="release-edit-form" method="POST">
+                        @csrf
+                        @method('PUT')
+                        <div class="form-row">
+                            <input name="version" id="edit-rel-version" placeholder="Versi" required>
+                            <input name="build_number" id="edit-rel-build" type="number" placeholder="Build" required>
+                            <select name="platform" id="edit-rel-platform">
+                                <option value="android">android</option>
+                                <option value="android_tv">android_tv</option>
+                                <option value="windows">windows</option>
+                            </select>
+                            <input name="abi" id="edit-rel-abi" placeholder="ABI" required>
+                        </div>
+                        <input name="download_url" id="edit-rel-url" placeholder="https://..." required>
+                        <div class="form-row">
+                            <input name="min_supported_version" id="edit-rel-min-version" placeholder="Versi minimum (opsional)">
+                            <input name="checksum_sha256" id="edit-rel-checksum" placeholder="SHA-256 (opsional)">
+                        </div>
+                        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:10px;color:var(--muted);">
+                            <input type="checkbox" name="enforce_min_version" id="edit-rel-enforce" value="1" style="width:auto;margin:0;">
+                            Wajibkan update jika di bawah versi minimum (Force Update)
+                        </label>
+                        <textarea name="release_notes" id="edit-rel-notes" rows="3" placeholder="Catatan rilis"></textarea>
+                        <button class="btn" type="submit">Simpan Perubahan</button>
+                    </form>
+                </div>
             </div>
         </section>
 
@@ -768,7 +844,7 @@
                                 @else
                                     <form style="display:inline" method="POST" action="{{ route('admin.ads.toggle', $ad) }}">@csrf<button class="btn-sec" type="submit">Toggle</button></form>
                                 @endif
-                                <form style="display:inline" method="POST" action="{{ route('admin.ads.delete', $ad) }}">@csrf @method('DELETE')<button class="btn" type="submit">Hapus</button></form>
+                                <form style="display:inline" method="POST" action="{{ route('admin.ads.delete', $ad) }}" data-confirm="Yakin hapus iklan {{ $ad->title }}?">@csrf @method('DELETE')<button class="btn" type="submit">Hapus</button></form>
                             </td>
                         </tr>
                     @empty
@@ -852,14 +928,32 @@
         <section id="panel-audit" class="panel">
             @if ($user->role === 'super_admin')
             <div class="card">
-                <h2>Manajemen Pengguna, Toko &amp; Produk ({{ $users->count() }})</h2>
+                <h2>Manajemen Pengguna, Toko &amp; Produk ({{ $users->total() }})</h2>
+                <form method="GET" action="{{ route('admin.dashboard') }}" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center;">
+                    <input type="hidden" name="tab" value="audit">
+                    <input name="user_q" value="{{ $userQ }}" placeholder="Cari nama, email, ID, atau nama/slug toko..." style="flex:1;min-width:200px;margin:0;">
+                    <select name="user_status" style="width:auto;margin:0;">
+                        <option value="all" @selected($userStatus === 'all')>Semua Status</option>
+                        <option value="active" @selected($userStatus === 'active')>Aktif</option>
+                        <option value="suspended" @selected($userStatus === 'suspended')>Suspend</option>
+                    </select>
+                    <select name="user_role" style="width:auto;margin:0;">
+                        <option value="all" @selected($userRole === 'all')>Semua Role</option>
+                        <option value="user" @selected($userRole === 'user')>User</option>
+                        <option value="super_admin" @selected($userRole === 'super_admin')>Super Admin</option>
+                        <option value="content_admin" @selected($userRole === 'content_admin')>Content Admin</option>
+                        <option value="analytics_admin" @selected($userRole === 'analytics_admin')>Analytics Admin</option>
+                    </select>
+                    <button class="btn" type="submit">Cari</button>
+                    <a class="btn-sec" href="{{ route('admin.dashboard', ['tab' => 'audit']) }}" style="text-decoration:none;padding:8px 12px;border-radius:8px;">Reset</a>
+                </form>
                 <table>
                     <thead><tr><th>Pengguna</th><th>Toko &amp; Domain</th><th>Produk Dijual</th><th>Status</th><th>Aksi Suspend / Hapus</th></tr></thead>
                     <tbody>
-                    @foreach ($users as $u)
+                    @forelse ($users as $u)
                         <tr>
                             <td>
-                                <strong>{{ $u->name }}</strong>
+                                <strong>#{{ $u->id }} {{ $u->name }}</strong>
                                 <div style="font-size:11.5px;color:var(--muted);">{{ $u->email }} &bull; {{ $u->role }}</div>
                             </td>
                             <td>
@@ -891,7 +985,7 @@
                             </td>
                             <td>
                                 @if ($u->id !== $user->id)
-                                    <form method="POST" action="{{ route('admin.users.suspend', $u) }}" style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px;">
+                                    <form method="POST" action="{{ route('admin.users.suspend', $u) }}" data-confirm="Yakin terapkan perubahan status suspend untuk {{ $u->email }}?" style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px;">
                                         @csrf
                                         <select name="mode" style="margin:0;width:auto;padding:4px 6px;font-size:11px;">
                                             <option value="temporary">Suspend 7 Hari</option>
@@ -901,29 +995,81 @@
                                         <input type="hidden" name="days" value="7">
                                         <button class="btn-sec" type="submit" style="padding:4px 8px;font-size:11px;">Terapkan</button>
                                     </form>
-                                    <form method="POST" action="{{ route('admin.users.delete', $u) }}" style="display:inline;">
+                                    <form method="POST" action="{{ route('admin.users.delete', $u) }}" data-confirm="PERINGATAN: Yakin hapus permanen user {{ $u->email }} beserta data tokonya?" style="display:inline;">
                                         @csrf @method('DELETE')
                                         <button class="btn" type="submit" style="padding:4px 8px;font-size:11px;">Hapus User</button>
                                     </form>
                                 @endif
                             </td>
                         </tr>
-                    @endforeach
+                    @empty
+                        <tr><td colspan="5" style="color:var(--muted);">Tidak ada pengguna yang cocok dengan filter.</td></tr>
+                    @endforelse
                     </tbody>
                 </table>
+                @if ($users->lastPage() > 1)
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:12.5px;color:var(--muted);">
+                    <span>Halaman {{ $users->currentPage() }} dari {{ $users->lastPage() }} (Total {{ $users->total() }} pengguna)</span>
+                    <div style="display:flex;gap:8px;">
+                        @if ($users->previousPageUrl())
+                            <a class="btn-sec" style="text-decoration:none;padding:6px 10px;border-radius:8px;" href="{{ $users->appends(['tab' => 'audit'])->previousPageUrl() }}">&larr; Sebelumnya</a>
+                        @endif
+                        @if ($users->nextPageUrl())
+                            <a class="btn-sec" style="text-decoration:none;padding:6px 10px;border-radius:8px;" href="{{ $users->appends(['tab' => 'audit'])->nextPageUrl() }}">Berikutnya &rarr;</a>
+                        @endif
+                    </div>
+                </div>
+                @endif
             </div>
             @endif
 
             <div class="card">
-                <h2>Log Audit Admin Terbaru</h2>
+                <h2>Log Audit Admin ({{ $auditLogs->total() }})</h2>
+                <form method="GET" action="{{ route('admin.dashboard') }}" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center;">
+                    <input type="hidden" name="tab" value="audit">
+                    <input name="log_q" value="{{ $logQ }}" placeholder="Cari admin, aksi, atau target..." style="flex:1;min-width:180px;margin:0;">
+                    <select name="log_action" style="width:auto;margin:0;">
+                        <option value="">Semua Aksi</option>
+                        @foreach ($auditActions as $act)
+                            <option value="{{ $act }}" @selected($logAction === $act)>{{ $act }}</option>
+                        @endforeach
+                    </select>
+                    <input type="date" name="log_date_from" value="{{ $logDateFrom }}" style="width:auto;margin:0;" title="Dari tanggal">
+                    <input type="date" name="log_date_to" value="{{ $logDateTo }}" style="width:auto;margin:0;" title="Sampai tanggal">
+                    <button class="btn" type="submit">Filter</button>
+                    <a class="btn-sec" href="{{ route('admin.dashboard', ['tab' => 'audit']) }}" style="text-decoration:none;padding:8px 12px;border-radius:8px;">Reset</a>
+                </form>
                 <table>
-                    <thead><tr><th>Waktu</th><th>Admin</th><th>Aksi</th><th>Target</th></tr></thead>
+                    <thead><tr><th>Waktu</th><th>Admin</th><th>Aksi</th><th>Target</th><th>Detail</th></tr></thead>
                     <tbody>
-                    @foreach ($auditLogs as $log)
-                        <tr><td>{{ $log->created_at }}</td><td>{{ $log->adminUser?->email ?? '-' }}</td><td>{{ $log->action }}</td><td>{{ $log->target_type }}#{{ $log->target_id }}</td></tr>
-                    @endforeach
+                    @forelse ($auditLogs as $log)
+                        <tr>
+                            <td style="white-space:nowrap;">{{ $log->created_at }}</td>
+                            <td>{{ $log->adminUser?->email ?? '-' }}</td>
+                            <td><span class="pill">{{ $log->action }}</span></td>
+                            <td>{{ $log->target_type }}#{{ $log->target_id }}</td>
+                            <td style="font-size:11.5px;color:var(--muted);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                {{ !empty($log->details) ? json_encode($log->details, JSON_UNESCAPED_SLASHES) : '-' }}
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="5" style="color:var(--muted);">Belum ada log audit yang cocok.</td></tr>
+                    @endforelse
                     </tbody>
                 </table>
+                @if ($auditLogs->lastPage() > 1)
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:12.5px;color:var(--muted);">
+                    <span>Halaman {{ $auditLogs->currentPage() }} dari {{ $auditLogs->lastPage() }} (Total {{ $auditLogs->total() }} log)</span>
+                    <div style="display:flex;gap:8px;">
+                        @if ($auditLogs->previousPageUrl())
+                            <a class="btn-sec" style="text-decoration:none;padding:6px 10px;border-radius:8px;" href="{{ $auditLogs->appends(['tab' => 'audit'])->previousPageUrl() }}">&larr; Sebelumnya</a>
+                        @endif
+                        @if ($auditLogs->nextPageUrl())
+                            <a class="btn-sec" style="text-decoration:none;padding:6px 10px;border-radius:8px;" href="{{ $auditLogs->appends(['tab' => 'audit'])->nextPageUrl() }}">Berikutnya &rarr;</a>
+                        @endif
+                    </div>
+                </div>
+                @endif
             </div>
         </section>
     </main>
@@ -939,11 +1085,48 @@
             }
             buttons.forEach((b) => b.addEventListener('click', () => activate(b.dataset.panel)));
             try {
-                const saved = sessionStorage.getItem('mc_admin_tab');
+                const urlTab = new URLSearchParams(window.location.search).get('tab');
+                const saved = urlTab || sessionStorage.getItem('mc_admin_tab');
                 if (saved && document.getElementById('panel-' + saved)) {
                     activate(saved);
                 }
             } catch (_) {}
+
+            document.querySelectorAll('form[data-confirm]').forEach((form) => {
+                form.addEventListener('submit', (e) => {
+                    const msg = form.getAttribute('data-confirm');
+                    if (msg && !window.confirm(msg)) {
+                        e.preventDefault();
+                    }
+                });
+            });
+
+            const relModal = document.getElementById('release-edit-modal');
+            const relForm = document.getElementById('release-edit-form');
+            const relClose = document.getElementById('release-edit-close');
+            if (relModal && relForm) {
+                document.querySelectorAll('.btn-edit-release').forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        relForm.action = btn.dataset.action || '';
+                        document.getElementById('edit-rel-version').value = btn.dataset.version || '';
+                        document.getElementById('edit-rel-build').value = btn.dataset.build || '';
+                        document.getElementById('edit-rel-platform').value = btn.dataset.platform || 'android';
+                        document.getElementById('edit-rel-abi').value = btn.dataset.abi || '';
+                        document.getElementById('edit-rel-url').value = btn.dataset.url || '';
+                        document.getElementById('edit-rel-min-version').value = btn.dataset.minVersion || '';
+                        document.getElementById('edit-rel-checksum').value = btn.dataset.checksum || '';
+                        document.getElementById('edit-rel-enforce').checked = btn.dataset.enforce === '1';
+                        document.getElementById('edit-rel-notes').value = btn.dataset.notes || '';
+                        relModal.style.display = 'flex';
+                    });
+                });
+                if (relClose) {
+                    relClose.addEventListener('click', () => { relModal.style.display = 'none'; });
+                }
+                relModal.addEventListener('click', (e) => {
+                    if (e.target === relModal) relModal.style.display = 'none';
+                });
+            }
 
             const srcSel = document.getElementById('m3u-source-type');
             const urlWrap = document.getElementById('m3u-url-wrap');

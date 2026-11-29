@@ -24,6 +24,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::post('/announcements/{announcement}/toggle', [AdminController::class, 'toggleAnnouncement'])->name('announcements.toggle');
             Route::delete('/announcements/{announcement}', [AdminController::class, 'deleteAnnouncement'])->name('announcements.delete');
             Route::post('/releases', [AdminController::class, 'storeRelease'])->name('releases.store');
+            Route::put('/releases/{release}', [AdminController::class, 'updateRelease'])->name('releases.update');
+            Route::post('/releases/{release}/toggle', [AdminController::class, 'toggleRelease'])->name('releases.toggle');
+            Route::delete('/releases/{release}', [AdminController::class, 'deleteRelease'])->name('releases.delete');
             Route::post('/m3u-sources', [AdminController::class, 'storeM3uSource'])->name('m3u-sources.store');
             Route::post('/m3u-sources/{m3uSource}/toggle', [AdminController::class, 'toggleM3uSource'])->name('m3u-sources.toggle');
             Route::post('/m3u-sources/{m3uSource}/publish', [AdminController::class, 'publishM3uSource'])->name('m3u-sources.publish');

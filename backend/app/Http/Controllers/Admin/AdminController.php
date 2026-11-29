@@ -96,10 +96,67 @@ class AdminController extends Controller
         $m3uSources = M3uSource::with('versions')->orderByDesc('updated_at')->get();
         $ads = AdCampaign::orderByDesc('created_at')->get();
         $feedbacks = FeedbackReport::with(['user', 'messages'])->orderByDesc('updated_at')->limit(50)->get();
-        $auditLogs = AdminAuditLog::with('adminUser')->orderByDesc('created_at')->limit(30)->get();
-        $users = $user->role === User::ROLE_SUPER_ADMIN
-            ? User::with(['store.products'])->orderByDesc('created_at')->limit(100)->get()
-            : collect();
+
+        $logQ = trim((string) $request->query('log_q', ''));
+        $logAction = trim((string) $request->query('log_action', ''));
+        $logDateFrom = trim((string) $request->query('log_date_from', ''));
+        $logDateTo = trim((string) $request->query('log_date_to', ''));
+
+        $auditQuery = AdminAuditLog::with('adminUser')->orderByDesc('created_at')->orderByDesc('id');
+        if ($logQ !== '') {
+            $auditQuery->where(function ($q) use ($logQ) {
+                $like = '%' . $logQ . '%';
+                $q->where('action', 'like', $like)
+                    ->orWhere('target_type', 'like', $like)
+                    ->orWhere('target_id', 'like', $like)
+                    ->orWhereHas('adminUser', fn ($aq) => $aq->where('email', 'like', $like)->orWhere('name', 'like', $like));
+            });
+        }
+        if ($logAction !== '') {
+            $auditQuery->where('action', $logAction);
+        }
+        if ($logDateFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $logDateFrom)) {
+            $auditQuery->whereDate('created_at', '>=', $logDateFrom);
+        }
+        if ($logDateTo !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $logDateTo)) {
+            $auditQuery->whereDate('created_at', '<=', $logDateTo);
+        }
+        $auditLogs = $auditQuery->paginate(25, ['*'], 'logs_page')->withQueryString();
+        $auditActions = AdminAuditLog::query()->select('action')->distinct()->orderBy('action')->pluck('action');
+
+        $userQ = trim((string) $request->query('user_q', ''));
+        $userStatus = trim((string) $request->query('user_status', 'all'));
+        $userRole = trim((string) $request->query('user_role', 'all'));
+
+        if ($user->role === User::ROLE_SUPER_ADMIN) {
+            $usersQuery = User::with(['store.products'])->orderByDesc('created_at')->orderByDesc('id');
+            if ($userQ !== '') {
+                $usersQuery->where(function ($q) use ($userQ) {
+                    $like = '%' . $userQ . '%';
+                    $q->where('name', 'like', $like)
+                        ->orWhere('email', 'like', $like)
+                        ->orWhereHas('store', fn ($sq) => $sq->where('name', 'like', $like)->orWhere('slug', 'like', $like));
+                    if (ctype_digit($userQ)) {
+                        $q->orWhere('id', (int) $userQ);
+                    }
+                });
+            }
+            if ($userStatus === 'active') {
+                $usersQuery->where('is_active', true)
+                    ->where(fn ($q) => $q->whereNull('suspended_until')->orWhere('suspended_until', '<=', now()));
+            } elseif ($userStatus === 'suspended') {
+                $usersQuery->where(function ($q) {
+                    $q->where('is_active', false)
+                        ->orWhere(fn ($sq) => $sq->whereNotNull('suspended_until')->where('suspended_until', '>', now()));
+                });
+            }
+            if (in_array($userRole, [User::ROLE_USER, User::ROLE_SUPER_ADMIN, User::ROLE_CONTENT_ADMIN, User::ROLE_ANALYTICS_ADMIN], true)) {
+                $usersQuery->where('role', $userRole);
+            }
+            $users = $usersQuery->paginate(20, ['*'], 'users_page')->withQueryString();
+        } else {
+            $users = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20);
+        }
 
         $recentPropsEvents = AnalyticsEvent::whereNotNull('properties')
             ->orderByDesc('occurred_at')
@@ -298,8 +355,16 @@ class AdminController extends Controller
             'adAnalytics',
             'feedbacks',
             'auditLogs',
+            'auditActions',
             'users',
-            'analyticsSummary'
+            'analyticsSummary',
+            'userQ',
+            'userStatus',
+            'userRole',
+            'logQ',
+            'logAction',
+            'logDateFrom',
+            'logDateTo'
         ));
     }
 
@@ -348,6 +413,68 @@ class AdminController extends Controller
 
     public function storeRelease(Request $request): RedirectResponse
     {
+        $data = $this->validateReleasePayload($request);
+
+        $rel = AppRelease::create([
+            ...$data,
+            'enforce_min_version' => (bool) ($data['enforce_min_version'] ?? false),
+            'is_active' => true,
+            'published_at' => now(),
+        ]);
+
+        $this->audit($request->user(), 'release_created', 'app_release', (string) $rel->id, [
+            'version' => $rel->version,
+            'platform' => $rel->platform,
+        ]);
+        return back()->with('status', 'Metadata rilis ditambahkan.');
+    }
+
+    public function updateRelease(Request $request, AppRelease $release): RedirectResponse
+    {
+        $beforeVersion = $release->version;
+        $data = $this->validateReleasePayload($request);
+
+        $release->update([
+            ...$data,
+            'enforce_min_version' => (bool) ($data['enforce_min_version'] ?? false),
+        ]);
+
+        $this->audit($request->user(), 'release_updated', 'app_release', (string) $release->id, [
+            'before_version' => $beforeVersion,
+            'after_version' => $release->version,
+            'platform' => $release->platform,
+        ]);
+        return back()->with('status', 'Metadata rilis diperbarui.');
+    }
+
+    public function toggleRelease(Request $request, AppRelease $release): RedirectResponse
+    {
+        $release->is_active = !$release->is_active;
+        $release->save();
+
+        $this->audit($request->user(), 'release_toggled', 'app_release', (string) $release->id, [
+            'version' => $release->version,
+            'is_active' => $release->is_active,
+        ]);
+        return back()->with('status', $release->is_active ? 'Rilis diaktifkan.' : 'Rilis dinonaktifkan.');
+    }
+
+    public function deleteRelease(Request $request, AppRelease $release): RedirectResponse
+    {
+        $id = $release->id;
+        $version = $release->version;
+        $platform = $release->platform;
+        $release->delete();
+
+        $this->audit($request->user(), 'release_deleted', 'app_release', (string) $id, [
+            'version' => $version,
+            'platform' => $platform,
+        ]);
+        return back()->with('status', 'Rilis dihapus.');
+    }
+
+    private function validateReleasePayload(Request $request): array
+    {
         $data = $request->validate([
             'version' => ['required', 'string', 'max:32'],
             'build_number' => ['required', 'integer', 'min:1'],
@@ -365,18 +492,7 @@ class AdminController extends Controller
             $data['release_notes'] = $this->sanitizeRichHtml($data['release_notes']);
         }
 
-        $rel = AppRelease::create([
-            ...$data,
-            'enforce_min_version' => (bool) ($data['enforce_min_version'] ?? false),
-            'is_active' => true,
-            'published_at' => now(),
-        ]);
-
-        $this->audit($request->user(), 'release_created', 'app_release', (string) $rel->id, [
-            'version' => $rel->version,
-            'platform' => $rel->platform,
-        ]);
-        return back()->with('status', 'Metadata rilis ditambahkan.');
+        return $data;
     }
 
     private function sanitizeRichHtml(string $raw): string
